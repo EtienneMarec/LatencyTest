@@ -1,0 +1,51 @@
+# LatencyTest
+
+**How do you keep a 2-player action game smooth and fair with a 150 ms round
+trip and 5% packet loss?**
+
+This project answers by building the same tiny game (top-down, two circles:
+move, shoot, dodge) three times, each with a different way of handling latency,
+and measuring them under identical conditions:
+
+1. **Naive**: the server simulates, the client displays what it receives.
+2. **Prediction**: the client plays its own inputs at once and corrects itself
+   when the server answers.
+3. **Rollback**: no server; each player guesses the other's inputs, then rewinds
+   and resimulates when the guess was wrong.
+
+## Done when
+
+At 150 ms round trip and 5% loss:
+
+- [ ] my character reacts on the very next frame;
+- [ ] the opponent moves without visible teleporting: no displayed move larger
+      than twice the maximum speed in one frame;
+- [ ] both machines end in exactly the same state, compared at the last
+      confirmed tick once every message has arrived;
+- [ ] a single command produces the charts comparing the three methods.
+
+## Status
+
+| Step | Content | Proof |
+|---|---|---|
+| 0 | Skeleton: CMake, raylib, one automated test | done, see the [journal](docs/journal.md) |
+| 1 | Deterministic simulation, input recording and replay | |
+| 2 | Simulated network, split screen | |
+| 3 | Naive version with a server | |
+| 4 | Prediction, reconciliation, interpolation | |
+| 5 | Rollback with desync detection | |
+| 6 | Real UDP | |
+| 7 | Automated measurements | |
+| 8 | Showcase | |
+
+## Build
+
+Requires CMake 3.25+ and Visual Studio 2022. raylib and doctest are downloaded
+at configure time, pinned by checksum.
+
+```
+cmake --preset msvc
+cmake --build --preset msvc-release
+ctest --preset msvc-release
+build/msvc/src/app/Release/latency_app.exe
+```

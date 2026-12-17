@@ -1,0 +1,31 @@
+# LatencyTest
+
+Compares naive, prediction and rollback netcode in a 2-player action game.
+Target conditions: 150 ms round trip, 5% packet loss.
+
+## Working rules
+- Talk to the user in French. Everything in the repository is in English.
+- One step at a time; wait for approval before the next one.
+  A step is done when its proof exists, not when the code compiles.
+- After step 4, ask whether to continue with rollback or go straight to measurements.
+- Claude writes the code, then explains it so the user can explain it unaided.
+  The user knows C++ basics and is new to real-time networking.
+- Never claim something works without a test or a number.
+- Log what was tried, measured and abandoned in docs/journal.md. Keep failures.
+- Small single-topic commits. Never publish anything without the user's approval.
+
+## Simulation (src/sim)
+- `step(state, inputs)`: no clock, no I/O, no floating point, no platform code.
+- No dependency on raylib or on networking code.
+- 60 ticks per second. Seeded random generator stored in the state.
+- Hash the state field by field, never its raw memory (padding bytes).
+
+## Commands
+- Configure: `cmake --preset msvc`
+- Build: `cmake --build --preset msvc-debug` (or `msvc-release`)
+- Test: `ctest --preset msvc-debug` (or `msvc-release`)
+- Window check: `latency_app --smoke out.png` runs 60 ticks, saves the last frame, exits
+
+## Out of scope (remind the user if the work drifts)
+More than 2 players, matchmaking, accounts, encryption, anti-cheat,
+NAT traversal, menus, sound, graphics polish, off-the-shelf netcode libraries.
