@@ -1,0 +1,163 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstdint>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include "net/simulated_network.hpp"
+#include "util/bytes.hpp"
+
+using namespace net;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr const Conditions& kTarget = kTargetConditions;
+
+// Arrival time and number of every packet received.
+using Trace = std::vector<std::pair<std::int64_t, std::uint32_t>>;
+
+Trace send_numbered(const Conditions& conditions, std::uint64_t seed, std::uint32_t count,
+                    int sender = 0, Stats* stats = nullptr) {
+    SimulatedNetwork network(conditions, seed);
+    Trace trace;
+    // One packet every 16 ms, looking for arrivals every millisecond.
+    for (std::int64_t ms = 0; ms < 16 * std::int64_t{count} + 1000; ++ms) {
+        network.advance_to(std::chrono::milliseconds(ms));
+        if (ms % 16 == 0 && ms / 16 < count) {
+            util::ByteWriter writer;
+            writer.u32(static_cast<std::uint32_t>(ms / 16));
+            network.endpoint(sender).send(writer.bytes());
+        }
+        while (const auto packet = network.endpoint(1 - sender).receive()) {
+            util::ByteReader reader(*packet);
+            trace.emplace_back(ms, reader.u32());
+        }
+    }
+    if (stats != nullptr) {
+        *stats = network.stats(sender);
+    }
+    return trace;
+}
+
+std::set<std::uint32_t> lost(const Trace& trace, std::uint32_t count) {
+    std::set<std::uint32_t> missing;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        missing.insert(i);
+    }
+    for (const auto& [time, number] : trace) {
+        missing.erase(number);
+    }
+    return missing;
+}
+
+bool in_order(const Trace& trace) {
+    return std::ranges::is_sorted(trace, {}, [](const auto& entry) { return entry.second; });
+}
+
+}  // namespace
+
+TEST_CASE("a perfect network delivers everything at once, in order") {
+    const Trace trace = send_numbered({}, 1, 100);
+
+    REQUIRE(trace.size() == 100);
+    CHECK(in_order(trace));
+    for (const auto& [time, number] : trace) {
+        CHECK(time == 16 * number);
+    }
+}
+
+TEST_CASE("a packet arrives after the latency, not before") {
+    SimulatedNetwork network({.latency = 75ms}, 1);
+    const std::vector<std::uint8_t> bytes{1, 2, 3};
+    network.endpoint(0).send(bytes);
+
+    network.advance_to(75ms - 1us);
+    CHECK_FALSE(network.endpoint(1).receive().has_value());
+
+    network.advance_to(75ms);
+    CHECK(network.endpoint(0).receive() == std::nullopt);
+    CHECK(network.endpoint(1).receive() == bytes);
+    CHECK(network.endpoint(1).receive() == std::nullopt);
+}
+
+TEST_CASE("the same seed loses the same packets") {
+    const Trace first = send_numbered(kTarget, 42, 10'000);
+    const Trace second = send_numbered(kTarget, 42, 10'000);
+
+    CHECK_FALSE(lost(first, 10'000).empty());
+    CHECK(first == second);
+    CHECK(lost(first, 10'000) != lost(send_numbered(kTarget, 43, 10'000), 10'000));
+}
+
+TEST_CASE("the lost packets are the same on every machine") {
+    // Recorded once. If this changes, older measurements cannot be compared
+    // with new ones any more.
+    const std::set<std::uint32_t> recorded{12, 17, 19, 35, 68, 80, 187, 197};
+    CHECK(lost(send_numbered(kTarget, 42, 200), 200) == recorded);
+}
+
+TEST_CASE("the two directions do not lose the same packets") {
+    CHECK(lost(send_numbered(kTarget, 42, 1000, 0), 1000) !=
+          lost(send_numbered(kTarget, 42, 1000, 1), 1000));
+}
+
+TEST_CASE("changing the latency does not change which packets are lost") {
+    Conditions slower = kTarget;
+    slower.latency = 125ms;
+    slower.jitter = 30ms;
+
+    const auto expected = lost(send_numbered(kTarget, 42, 2000), 2000);
+    CHECK_FALSE(expected.empty());
+    CHECK(expected.size() < 200);
+    CHECK(expected == lost(send_numbered(slower, 42, 2000), 2000));
+}
+
+TEST_CASE("raising the loss rate keeps the packets already lost") {
+    // Two loss rates are then compared on the same bad luck.
+    const auto at_5 = lost(send_numbered({.loss_percent = 5}, 42, 2000), 2000);
+    const auto at_10 = lost(send_numbered({.loss_percent = 10}, 42, 2000), 2000);
+
+    CHECK(at_10.size() > at_5.size());
+    CHECK(std::ranges::includes(at_10, at_5));
+}
+
+TEST_CASE("rates match the settings") {
+    Stats stats;
+    const Trace trace = send_numbered({.loss_percent = 5, .duplicate_percent = 3,
+                                       .reorder_percent = 2},
+                                      7, 10'000, 0, &stats);
+
+    // Four standard deviations around 500, 285 (3% of the packets not lost) and 190.
+    CHECK(stats.sent == 10'000);
+    CHECK(std::abs(stats.lost - 500) < 88);
+    CHECK(std::abs(stats.duplicated - 285) < 67);
+    CHECK(std::abs(stats.held_back - 190) < 55);
+    CHECK(lost(trace, 10'000).size() == static_cast<std::size_t>(stats.lost));
+    CHECK(trace.size() == static_cast<std::size_t>(stats.sent - stats.lost + stats.duplicated));
+    CHECK_FALSE(in_order(trace));
+}
+
+TEST_CASE("jitter spreads arrivals around the latency") {
+    const Trace trace = send_numbered({.latency = 75ms, .jitter = 10ms}, 7, 5000);
+
+    std::int64_t shortest = 1000;
+    std::int64_t longest = 0;
+    std::int64_t total = 0;
+    for (const auto& [time, number] : trace) {
+        const std::int64_t delay = time - 16 * std::int64_t{number};
+        shortest = std::min(shortest, delay);
+        longest = std::max(longest, delay);
+        total += delay;
+    }
+    CHECK(trace.size() == 5000);
+    CHECK(shortest >= 65);
+    CHECK(shortest <= 67);
+    CHECK(longest >= 84);
+    CHECK(longest <= 85);
+    // Arrivals are seen at the next whole millisecond: 0.5 ms more on average.
+    CHECK(total / 5000 == 75);
+}
