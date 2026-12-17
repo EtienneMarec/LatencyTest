@@ -116,3 +116,68 @@ are lost.
   reconsider at the measurements.
 - The inputs still reach the server instantly, without the network, so the delay
   on screen is one way only (about 5 ticks). Step 3 sends them through it too.
+
+## 2026-12-18: step 3, naive version with a server
+
+Each client sends the keys it holds at every tick. The server plays one tick
+with the newest keys it has from each player and sends the whole state to both.
+Each screen shows the newest state it received, as it is.
+
+**Measure.** For every change of keys, the number of ticks until the player's
+screen shows a state the server computed with those keys or newer ones. The
+server writes in each state the tick of the newest input it used from each
+player, so the client knows when its change is on screen. A test checks that
+this is the tick at which the character starts moving on screen.
+
+**Proof.** `latency_delay_tool --sweep` plays the same bot match (same keys at
+the same times, 361 key changes) at every round trip from 0 to 300 ms. The CSV is
+identical in all four builds.
+
+Without jitter or loss, the delay is exactly the expected one at every round
+trip: each one-way trip rounded up to whole ticks of 16.7 ms (150 ms gives
+2 x 5 ticks = 166.7 ms). With the target jitter and loss:
+
+| Round trip | Expected | Median | Mean | 95% | Max |
+|---|---|---|---|---|---|
+| 0 ms | 0 | 16.7 | 18.5 | 33.3 | 83.3 |
+| 50 ms | 66.7 | 66.7 | 68.5 | 83.3 | 116.7 |
+| 100 ms | 100.0 | 116.7 | 119.2 | 133.3 | 166.7 |
+| 150 ms | 166.7 | 166.7 | 167.9 | 183.3 | 200.0 |
+| 200 ms | 200.0 | 216.7 | 218.5 | 233.3 | 250.0 |
+| 300 ms | 300.0 | 316.7 | 318.6 | 333.3 | 366.7 |
+
+The median is the expected value or one tick more at every round trip. At 150 ms,
+seeds 1 to 8 give a mean of 167.9 to 169.7 ms and a maximum of 200 or 216.7 ms.
+This is the number to beat: about 170 ms between a key and the screen.
+
+- 50 tests pass in all four builds, with no warning in our code. The smoke
+  picture is identical in all four builds.
+
+**Found: the server misses about one input in five.** At 150 ms, 1,378 of the
+7,200 server ticks (both players) are played with an old input because none
+arrived in time, and as many inputs are never played. Jitter (+/-10 ms) is
+large next to a tick (16.7 ms): inputs sent one tick apart often land in the
+same server tick, then none in the next one. Losses add to it. The count
+depends on where the latency falls within a tick: 1,378 at 150 ms, 2,043 at 0,
+100, 200 and 300 ms, where the one-way trip is a whole number of ticks and
+inputs land right on the tick boundary. A key held for one tick can be ignored
+entirely. The bots hold keys 8 to 30 ticks, so the delays above barely show it.
+A small buffer on the server would fix it at the cost of a little delay: to
+decide with step 4, not done here.
+
+**Failed: two of my own test expectations.**
+- I expected at least 9 ticks of delay at the target conditions. Wrong: each
+  way can take 65 ms, which is 4 ticks, so 8 is possible. Corrected before
+  running the code; the measured minimum is indeed 8 ticks (133.3 ms).
+- Against the empty first version of the code, one test crashed instead of
+  failing (sorting an empty list). It now first checks the list is not empty.
+
+**Decisions**
+- Inputs are sent at every tick, changed or not. A lost packet is made up for by
+  the next one; no acknowledgement, no resend.
+- The server keeps no input buffer: newest input wins.
+- A recording now holds the keys the players pressed and the states of the same
+  game without a network, so `latency_replay_tool verify` still checks it.
+  Replaying presses the same keys at the same times, through the network.
+- A key change superseded by another before reaching the server is counted as
+  seen when the newer one is. Rare with the bots.
