@@ -11,7 +11,7 @@
 #include "app/tick_clock.hpp"
 #include "bots/random_inputs.hpp"
 #include "cli/network_options.hpp"
-#include "methods/state_broadcast.hpp"
+#include "methods/naive.hpp"
 #include "replay/replay.hpp"
 #include "sim/sim.hpp"
 
@@ -24,7 +24,7 @@ constexpr int kArenaHeight = sim::kArenaHeight / sim::kUnitsPerPixel;
 constexpr int kViewWidth = kArenaWidth * 2 / 3;
 constexpr int kViewHeight = kArenaHeight * 2 / 3;
 constexpr int kGap = 4;
-constexpr int kStatusHeight = 56;
+constexpr int kStatusHeight = 84;
 constexpr int kWindowWidth = 2 * kViewWidth + kGap;
 constexpr int kWindowHeight = kViewHeight + kStatusHeight;
 
@@ -65,9 +65,9 @@ Vector2 pixels(sim::Vec2 v) {
 
 // Draws what this player sees, plus hollow circles where the players really are
 // on the server: the gap between the two is the latency.
-void draw_view(const methods::StateBroadcast& game, int viewer, bool finished) {
+void draw_view(const methods::Naive& game, int viewer, bool finished) {
     constexpr Color kColors[sim::kPlayerCount] = {BLUE, RED};
-    const sim::State& seen = game.view(viewer).state();
+    const sim::State& seen = game.screen(viewer);
     const sim::State& real = game.server_state();
 
     const int left = viewer * (kViewWidth + kGap);
@@ -104,15 +104,36 @@ void draw_view(const methods::StateBroadcast& game, int viewer, bool finished) {
     EndScissorMode();
 }
 
-void draw(const methods::StateBroadcast& game, const cli::NetworkOptions& options, bool finished) {
+double milliseconds(int ticks) {
+    return ticks * 1000.0 / sim::kTicksPerSecond;
+}
+
+// Delay between a key and the screen: the last one and the mean so far.
+const char* delay_text(const methods::PlayerMetrics& metrics) {
+    if (metrics.delays.empty()) {
+        return "key to screen: nothing measured yet";
+    }
+    double total = 0.0;
+    for (const int delay : metrics.delays) {
+        total += milliseconds(delay);
+    }
+    return TextFormat("key to screen: last %.0f ms, mean %.0f ms over %zu changes",
+                      milliseconds(metrics.delays.back()),
+                      total / static_cast<double>(metrics.delays.size()),
+                      metrics.delays.size());
+}
+
+void draw(const methods::Naive& game, const cli::NetworkOptions& options, bool finished) {
     ClearBackground(DARKGRAY);
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         draw_view(game, player, finished);
-        const net::Stats& stats = game.stats(player);
-        DrawText(TextFormat("server to %s: %d sent, %d lost, %d twice, %d late",
-                            kPlayerNames[player], stats.sent, stats.lost, stats.duplicated,
-                            stats.held_back),
-                 player * (kViewWidth + kGap) + 10, kViewHeight + 30, 20, LIGHTGRAY);
+        const int left = player * (kViewWidth + kGap) + 10;
+        DrawText(delay_text(game.metrics(player)), left, kViewHeight + 30, 20, RAYWHITE);
+        const net::Stats& up = game.stats_to_server(player);
+        const net::Stats& down = game.stats_to_client(player);
+        DrawText(TextFormat("lost: %d of %d keys sent, %d of %d states received", up.lost, up.sent,
+                            down.lost, down.sent),
+                 left, kViewHeight + 56, 20, LIGHTGRAY);
     }
     const net::Conditions& conditions = options.conditions;
     DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
@@ -195,30 +216,30 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const auto finished = [&](const sim::State& state) {
-        switch (mode) {
-            case Mode::kReplay:
-                return state.tick >= recording.inputs.size();
-            case Mode::kSmoke:
-                return state.tick >= kSmokeTicks;
-            default:
-                return sim::match_over(state);
-        }
+    methods::Naive game(arguments->network.conditions, arguments->network.seed);
+    const auto finished = [&] {
+        return mode == Mode::kSmoke ? game.elapsed_ticks() >= kSmokeTicks
+                                    : sim::match_over(game.server_state());
     };
 
+    // A recording holds the keys the players pressed, tick by tick, and the
+    // states of the same game without a network, so that replay_tool can check
+    // it. Replaying presses the same keys at the same times, through the
+    // network: the result differs from the recording as soon as there is delay.
     bots::RandomInputs bots(kSmokeSeed);
-    const auto next_inputs = [&](const sim::State& state) -> sim::Inputs {
+    sim::State without_network = sim::initial_state();
+    const auto pressed_keys = [&]() -> sim::Inputs {
         switch (mode) {
             case Mode::kReplay:
-                return recording.inputs[state.tick];
+                return game.elapsed_ticks() < recording.inputs.size()
+                           ? recording.inputs[game.elapsed_ticks()]
+                           : sim::Inputs{};
             case Mode::kSmoke:
                 return bots.next();
             default:
                 return {read_keyboard(kKeys[0]), read_keyboard(kKeys[1])};
         }
     };
-
-    methods::StateBroadcast game(arguments->network.conditions, arguments->network.seed);
     app::TickClock clock;
     bool ok = true;
     auto previous = std::chrono::steady_clock::now();
@@ -228,21 +249,19 @@ int main(int argc, char** argv) {
             std::chrono::duration_cast<std::chrono::nanoseconds>(now - previous).count());
         previous = now;
 
-        for (int i = 0; i < ticks; ++i) {
-            if (!finished(game.server_state())) {
-                const sim::Inputs inputs = next_inputs(game.server_state());
-                game.tick(inputs);
-                if (mode == Mode::kRecord) {
-                    recording.add(inputs, game.server_state());
-                }
-            } else if (mode != Mode::kSmoke) {
-                game.idle_tick();  // Let both screens catch up.
+        for (int i = 0; i < ticks && !(mode == Mode::kSmoke && finished()); ++i) {
+            // After the end, time goes on so that both screens catch up.
+            const sim::Inputs pressed = pressed_keys();
+            if (mode == Mode::kRecord && !sim::match_over(without_network)) {
+                without_network = sim::step(without_network, pressed);
+                recording.add(pressed, without_network);
             }
+            game.tick(pressed);
         }
 
-        const bool last = mode == Mode::kSmoke && finished(game.server_state());
+        const bool last = mode == Mode::kSmoke && finished();
         BeginDrawing();
-        draw(game, arguments->network, finished(game.server_state()));
+        draw(game, arguments->network, finished());
         if (last) {
             ok = save_frame(arguments->path);
         }
