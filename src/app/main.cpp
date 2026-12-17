@@ -2,18 +2,33 @@
 #include <rlgl.h>
 
 #include <chrono>
-#include <cstring>
+#include <cstdio>
 #include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include "app/tick_clock.hpp"
 #include "bots/random_inputs.hpp"
+#include "cli/network_options.hpp"
+#include "methods/state_broadcast.hpp"
 #include "replay/replay.hpp"
 #include "sim/sim.hpp"
 
 namespace {
 
-constexpr int kWidth = sim::kArenaWidth / sim::kUnitsPerPixel;
-constexpr int kHeight = sim::kArenaHeight / sim::kUnitsPerPixel;
+constexpr int kArenaWidth = sim::kArenaWidth / sim::kUnitsPerPixel;
+constexpr int kArenaHeight = sim::kArenaHeight / sim::kUnitsPerPixel;
+
+// Split screen: each player's view is the arena at two thirds of its size.
+constexpr int kViewWidth = kArenaWidth * 2 / 3;
+constexpr int kViewHeight = kArenaHeight * 2 / 3;
+constexpr int kGap = 4;
+constexpr int kStatusHeight = 56;
+constexpr int kWindowWidth = 2 * kViewWidth + kGap;
+constexpr int kWindowHeight = kViewHeight + kStatusHeight;
+
+constexpr const char* kPlayerNames[sim::kPlayerCount] = {"Blue", "Red"};
 constexpr std::uint32_t kSmokeTicks = 240;
 constexpr std::uint64_t kSmokeSeed = 2026;
 
@@ -48,29 +63,66 @@ Vector2 pixels(sim::Vec2 v) {
     return {pixels(v.x), pixels(v.y)};
 }
 
-void draw(const sim::State& state, bool finished) {
+// Draws what this player sees, plus hollow circles where the players really are
+// on the server: the gap between the two is the latency.
+void draw_view(const methods::StateBroadcast& game, int viewer, bool finished) {
     constexpr Color kColors[sim::kPlayerCount] = {BLUE, RED};
+    const sim::State& seen = game.view(viewer).state();
+    const sim::State& real = game.server_state();
 
-    ClearBackground(RAYWHITE);
+    const int left = viewer * (kViewWidth + kGap);
+    BeginScissorMode(left, 0, kViewWidth, kViewHeight);
+    BeginMode2D({.offset = {static_cast<float>(left), 0.0F},
+                 .target = {0.0F, 0.0F},
+                 .rotation = 0.0F,
+                 .zoom = static_cast<float>(kViewWidth) / static_cast<float>(kArenaWidth)});
+    DrawRectangle(0, 0, kArenaWidth, kArenaHeight, RAYWHITE);
     for (int i = 0; i < sim::kPlayerCount; ++i) {
-        const sim::Player& player = state.players[i];
+        const sim::Player& player = seen.players[i];
         const Vector2 center = pixels(player.position);
         const Vector2 aim = {center.x + 24.0F * static_cast<float>(player.facing.x),
                              center.y + 24.0F * static_cast<float>(player.facing.y)};
         DrawLineEx(center, aim, 4.0F, kColors[i]);
         DrawCircleV(center, pixels(sim::kPlayerRadius), kColors[i]);
-        for (const sim::Bullet& bullet : state.bullets[i]) {
+        for (const sim::Bullet& bullet : seen.bullets[i]) {
             if (bullet.active) {
                 DrawCircleV(pixels(bullet.position), pixels(sim::kBulletRadius), kColors[i]);
             }
         }
+        const Vector2 real_center = pixels(real.players[i].position);
+        DrawCircleLinesV(real_center, pixels(sim::kPlayerRadius), GRAY);
     }
-    DrawText(TextFormat("%d - %d", state.players[0].score, state.players[1].score),
-             kWidth / 2 - 30, 10, 30, DARKGRAY);
-    DrawText(TextFormat("tick %u", state.tick), 10, 10, 20, GRAY);
+    DrawText(TextFormat("%s's screen", kPlayerNames[viewer]), 12, 10, 24, kColors[viewer]);
+    DrawText(TextFormat("%d - %d", seen.players[0].score, seen.players[1].score),
+             kArenaWidth / 2 - 30, 10, 30, DARKGRAY);
+    DrawText(TextFormat("tick %u, %u behind", seen.tick, real.tick - seen.tick), 12,
+             kArenaHeight - 32, 24, GRAY);
     if (finished) {
-        DrawText("end", kWidth / 2 - 20, kHeight / 2, 30, DARKGRAY);
+        DrawText("end", kArenaWidth / 2 - 20, kArenaHeight / 2, 30, DARKGRAY);
     }
+    EndMode2D();
+    EndScissorMode();
+}
+
+void draw(const methods::StateBroadcast& game, const cli::NetworkOptions& options, bool finished) {
+    ClearBackground(DARKGRAY);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        draw_view(game, player, finished);
+        const net::Stats& stats = game.stats(player);
+        DrawText(TextFormat("server to %s: %d sent, %d lost, %d twice, %d late",
+                            kPlayerNames[player], stats.sent, stats.lost, stats.duplicated,
+                            stats.held_back),
+                 player * (kViewWidth + kGap) + 10, kViewHeight + 30, 20, LIGHTGRAY);
+    }
+    const net::Conditions& conditions = options.conditions;
+    DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
+                        "reordered %d%%, seed %llu",
+                        static_cast<double>(conditions.latency.count()) * 2.0 / 1000.0,
+                        static_cast<double>(conditions.jitter.count()) / 1000.0,
+                        conditions.loss_percent, conditions.duplicate_percent,
+                        conditions.reorder_percent,
+                        static_cast<unsigned long long>(options.seed)),
+             10, kViewHeight + 6, 20, RAYWHITE);
 }
 
 bool save_frame(const char* path) {
@@ -83,50 +135,68 @@ bool save_frame(const char* path) {
     return ok;
 }
 
-std::optional<Mode> parse_mode(int argc, char** argv) {
-    if (argc == 1) {
-        return Mode::kPlay;
+struct Arguments {
+    Mode mode = Mode::kPlay;
+    const char* path = nullptr;  // Unused in kPlay.
+    cli::NetworkOptions network;
+};
+
+std::optional<Arguments> parse_arguments(std::span<const char* const> arguments) {
+    Arguments result;
+    if (arguments.size() >= 2) {
+        const std::string_view name = arguments[0];
+        if (name == "--record") {
+            result.mode = Mode::kRecord;
+        } else if (name == "--replay") {
+            result.mode = Mode::kReplay;
+        } else if (name == "--smoke") {
+            result.mode = Mode::kSmoke;
+        }
+        if (result.mode != Mode::kPlay) {
+            result.path = arguments[1];
+            arguments = arguments.subspan(2);
+        }
     }
-    if (argc == 3 && std::strcmp(argv[1], "--record") == 0) {
-        return Mode::kRecord;
+    const auto network = cli::parse_network_options(arguments);
+    if (!network) {
+        return std::nullopt;
     }
-    if (argc == 3 && std::strcmp(argv[1], "--replay") == 0) {
-        return Mode::kReplay;
-    }
-    if (argc == 3 && std::strcmp(argv[1], "--smoke") == 0) {
-        return Mode::kSmoke;
-    }
-    return std::nullopt;
+    result.network = *network;
+    return result;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    const std::optional<Mode> mode = parse_mode(argc, argv);
-    if (!mode) {
-        TraceLog(LOG_ERROR,
-                 "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]");
+    const std::span<const char* const> all(argv, static_cast<std::size_t>(argc));
+    const std::optional<Arguments> arguments = parse_arguments(all.subspan(1));
+    if (!arguments) {
+        std::fprintf(stderr,
+                     "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>] "
+                     "[network options]\n%s",
+                     cli::kNetworkUsage);
         return 2;
     }
+    const Mode mode = arguments->mode;
 
     replay::Recording recording;
     if (mode == Mode::kReplay) {
-        std::optional<replay::Recording> loaded = replay::load(argv[2]);
+        std::optional<replay::Recording> loaded = replay::load(arguments->path);
         if (!loaded) {
-            TraceLog(LOG_ERROR, "%s is not a recording", argv[2]);
+            TraceLog(LOG_ERROR, "%s is not a recording", arguments->path);
             return 2;
         }
         recording = *std::move(loaded);
     }
 
     SetConfigFlags(FLAG_VSYNC_HINT);
-    InitWindow(kWidth, kHeight, "LatencyTest");
+    InitWindow(kWindowWidth, kWindowHeight, "LatencyTest");
     if (!IsWindowReady()) {
         return 1;
     }
 
     const auto finished = [&](const sim::State& state) {
-        switch (*mode) {
+        switch (mode) {
             case Mode::kReplay:
                 return state.tick >= recording.inputs.size();
             case Mode::kSmoke:
@@ -138,7 +208,7 @@ int main(int argc, char** argv) {
 
     bots::RandomInputs bots(kSmokeSeed);
     const auto next_inputs = [&](const sim::State& state) -> sim::Inputs {
-        switch (*mode) {
+        switch (mode) {
             case Mode::kReplay:
                 return recording.inputs[state.tick];
             case Mode::kSmoke:
@@ -148,7 +218,7 @@ int main(int argc, char** argv) {
         }
     };
 
-    sim::State state = sim::initial_state();
+    methods::StateBroadcast game(arguments->network.conditions, arguments->network.seed);
     app::TickClock clock;
     bool ok = true;
     auto previous = std::chrono::steady_clock::now();
@@ -158,19 +228,23 @@ int main(int argc, char** argv) {
             std::chrono::duration_cast<std::chrono::nanoseconds>(now - previous).count());
         previous = now;
 
-        for (int i = 0; i < ticks && !finished(state); ++i) {
-            const sim::Inputs inputs = next_inputs(state);
-            state = sim::step(state, inputs);
-            if (mode == Mode::kRecord) {
-                recording.add(inputs, state);
+        for (int i = 0; i < ticks; ++i) {
+            if (!finished(game.server_state())) {
+                const sim::Inputs inputs = next_inputs(game.server_state());
+                game.tick(inputs);
+                if (mode == Mode::kRecord) {
+                    recording.add(inputs, game.server_state());
+                }
+            } else if (mode != Mode::kSmoke) {
+                game.idle_tick();  // Let both screens catch up.
             }
         }
 
-        const bool last = mode == Mode::kSmoke && finished(state);
+        const bool last = mode == Mode::kSmoke && finished(game.server_state());
         BeginDrawing();
-        draw(state, finished(state));
+        draw(game, arguments->network, finished(game.server_state()));
         if (last) {
-            ok = save_frame(argv[2]);
+            ok = save_frame(arguments->path);
         }
         EndDrawing();
         if (last) {
@@ -180,7 +254,7 @@ int main(int argc, char** argv) {
     CloseWindow();
 
     if (mode == Mode::kRecord) {
-        ok = replay::save(recording, argv[2]);
+        ok = replay::save(recording, arguments->path);
     }
     return ok ? 0 : 1;
 }
