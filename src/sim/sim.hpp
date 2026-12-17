@@ -2,25 +2,112 @@
 
 #include <array>
 #include <cstdint>
+#include <type_traits>
 
 namespace sim {
 
+// --- Rules -------------------------------------------------------------------
+// Positions are integers counted in 1/256 of a pixel ("units"): fine enough for
+// smooth movement, and exact on every machine, unlike floating point.
+
 inline constexpr int kTicksPerSecond = 60;
+inline constexpr std::uint32_t kMatchTicks = 60 * kTicksPerSecond;
 inline constexpr int kPlayerCount = 2;
+
+inline constexpr std::int32_t kUnitsPerPixel = 256;
+inline constexpr std::int32_t kArenaWidth = 960 * kUnitsPerPixel;
+inline constexpr std::int32_t kArenaHeight = 540 * kUnitsPerPixel;
+
+inline constexpr std::int32_t kPlayerRadius = 16 * kUnitsPerPixel;
+inline constexpr std::int32_t kBulletRadius = 5 * kUnitsPerPixel;
+
+// Speeds are per tick. The diagonal value is the speed on each axis,
+// speed / sqrt(2), so that diagonals are not faster.
+inline constexpr std::int32_t kPlayerSpeed = 4 * kUnitsPerPixel;
+inline constexpr std::int32_t kPlayerSpeedDiagonal = 724;
+inline constexpr std::int32_t kBulletSpeed = 8 * kUnitsPerPixel;
+inline constexpr std::int32_t kBulletSpeedDiagonal = 1448;
+
+inline constexpr std::uint8_t kFireCooldownTicks = 20;
+
+// A bullet crosses the arena in 120 ticks at most, so a player firing every
+// 20 ticks never has more than 7 in flight.
+inline constexpr int kMaxBulletsPerPlayer = 8;
+
+// --- Inputs ------------------------------------------------------------------
+
+enum Button : std::uint8_t {
+    kUp = 1 << 0,
+    kDown = 1 << 1,
+    kLeft = 1 << 2,
+    kRight = 1 << 3,
+    kFire = 1 << 4,
+};
 
 // Buttons held by one player during one tick, one bit per button.
 struct PlayerInput {
     std::uint8_t buttons = 0;
+
+    bool operator==(const PlayerInput&) const = default;
 };
 
 using Inputs = std::array<PlayerInput, kPlayerCount>;
 
-// Everything the game needs to compute the next tick.
-struct State {
-    std::uint32_t tick = 0;
+// --- State -------------------------------------------------------------------
+
+struct Vec2 {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+
+    bool operator==(const Vec2&) const = default;
 };
 
+struct Player {
+    Vec2 position;
+    Vec2 facing;  // Each axis is -1, 0 or 1. Never (0, 0) during a match.
+    std::uint8_t cooldown = 0;  // Ticks left before the next shot.
+    std::uint16_t score = 0;
+
+    bool operator==(const Player&) const = default;
+};
+
+// A free slot is always exactly Bullet{}, so that equal games are equal states.
+struct Bullet {
+    Vec2 position;
+    Vec2 velocity;
+    bool active = false;
+
+    bool operator==(const Bullet&) const = default;
+};
+
+using Bullets = std::array<Bullet, kMaxBulletsPerPlayer>;
+
+// Everything the game needs to compute the next tick, and nothing else.
+// When adding a field, hash_state() stops compiling until it is hashed too.
+struct State {
+    std::uint32_t tick = 0;
+    std::array<Player, kPlayerCount> players;
+    std::array<Bullets, kPlayerCount> bullets;  // Indexed by shooter.
+
+    bool operator==(const State&) const = default;
+};
+
+// Rollback will copy states many times per frame: no pointers, no allocation.
+static_assert(std::is_trivially_copyable_v<State>);
+
+// --- Functions ---------------------------------------------------------------
+
+[[nodiscard]] State initial_state();
+
 // Returns the state one tick later. Same arguments, same result, always.
+// Keeps simulating past the end of the match: stopping is up to the caller.
 [[nodiscard]] State step(const State& state, const Inputs& inputs);
+
+[[nodiscard]] constexpr bool match_over(const State& state) {
+    return state.tick >= kMatchTicks;
+}
+
+// Fingerprint of the whole state: equal states give equal hashes.
+[[nodiscard]] std::uint64_t hash_state(const State& state);
 
 }  // namespace sim
