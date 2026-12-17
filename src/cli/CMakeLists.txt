@@ -1,0 +1,2 @@
+add_library(latency_cli STATIC network_options.cpp network_options.hpp)
+target_link_libraries(latency_cli PUBLIC latency_net PRIVATE latency_warnings)

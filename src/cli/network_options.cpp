@@ -1,0 +1,51 @@
+#include "cli/network_options.hpp"
+
+#include <charconv>
+#include <string_view>
+
+namespace cli {
+
+namespace {
+
+template <typename Integer>
+bool parse(std::string_view text, Integer max, Integer& value) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc{} && end == text.data() + text.size() && value >= 0 && value <= max;
+}
+
+}  // namespace
+
+std::optional<NetworkOptions> parse_network_options(std::span<const char* const> arguments) {
+    if (arguments.size() % 2 != 0) {
+        return std::nullopt;
+    }
+    constexpr int kMaxMilliseconds = 10'000;
+    NetworkOptions options;
+    for (std::size_t i = 0; i < arguments.size(); i += 2) {
+        const std::string_view name = arguments[i];
+        const std::string_view text = arguments[i + 1];
+        int milliseconds = 0;
+        bool ok = false;
+        if (name == "--rtt") {
+            ok = parse(text, kMaxMilliseconds, milliseconds);
+            options.conditions.latency = net::Time{milliseconds * 1000 / 2};
+        } else if (name == "--jitter") {
+            ok = parse(text, kMaxMilliseconds, milliseconds);
+            options.conditions.jitter = net::Time{milliseconds * 1000};
+        } else if (name == "--loss") {
+            ok = parse(text, 100, options.conditions.loss_percent);
+        } else if (name == "--duplicate") {
+            ok = parse(text, 100, options.conditions.duplicate_percent);
+        } else if (name == "--reorder") {
+            ok = parse(text, 100, options.conditions.reorder_percent);
+        } else if (name == "--seed") {
+            ok = parse(text, UINT64_MAX, options.seed);
+        }
+        if (!ok) {
+            return std::nullopt;
+        }
+    }
+    return options;
+}
+
+}  // namespace cli

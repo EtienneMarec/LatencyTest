@@ -1,3 +1,7 @@
 add_executable(latency_replay_tool replay_tool.cpp)
 target_link_libraries(latency_replay_tool PRIVATE
     latency_bots latency_replay latency_sim latency_warnings)
+
+add_executable(latency_network_tool network_tool.cpp)
+target_link_libraries(latency_network_tool PRIVATE
+    latency_cli latency_net latency_sim latency_warnings)
