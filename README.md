@@ -30,7 +30,7 @@ At 150 ms round trip and 5% loss:
 |---|---|---|
 | 0 | Skeleton: CMake, raylib, one automated test | done, see the [journal](docs/journal.md) |
 | 1 | Deterministic simulation, input recording and replay | 10,000 ticks, same hash with two compilers, Debug and Release |
-| 2 | Simulated network, split screen | |
+| 2 | Simulated network, split screen | same seed, same fate for each of 10,000 packets, with two compilers, Debug and Release |
 | 3 | Naive version with a server | |
 | 4 | Prediction, reconciliation, interpolation | |
 | 5 | Rollback with desync detection | |
@@ -59,6 +59,14 @@ cmake --preset msvc
 cmake --build --preset msvc-release
 ctest --preset msvc-release
 build/msvc/src/app/Release/latency_app.exe
+```
+
+The window shows both players' screens side by side. Hollow circles mark where the
+players really are on the server. Network conditions are options, the defaults
+being the target ones:
+
+```
+build/msvc/src/app/Release/latency_app.exe --rtt 300 --jitter 20 --loss 10 --seed 7
 ```
 
 Record a match, watch it again, then check it tick by tick:

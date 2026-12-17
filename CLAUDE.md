@@ -21,6 +21,13 @@ Target conditions: 150 ms round trip, 5% packet loss.
   seeded generator lives in the state.
 - Hash the state field by field, never its raw memory (padding bytes).
 
+## Network (src/net, src/protocol, src/methods)
+- `src/net` moves bytes and knows nothing about the game. It has no clock: the
+  caller gives the time.
+- Game code only uses `net::Transport`, so that real UDP can replace the simulation.
+- The simulated network makes the same number of random draws for every packet.
+  Keep it so: the luck of packet N must not depend on the settings.
+
 ## Commands
 - Configure: `cmake --preset msvc` (or `clang-cl`)
 - Build: `cmake --build --preset msvc-debug` (or `msvc-release`, `clang-cl-debug`, `clang-cl-release`)

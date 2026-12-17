@@ -72,3 +72,47 @@ rules were right, the test was not.
   would add up to one tick of delay, and delay is what this project measures.
   Motion may look slightly uneven on screens that are not a multiple of 60 Hz.
 - `step` keeps running after 60 seconds; the caller decides when to stop.
+
+## 2026-12-17: step 2, simulated network and split screen
+
+**Proof.** 10,000 packets, one per tick, target conditions (75 ms each way,
++/-10 ms jitter, 5% loss, 1% duplicates, 1% held back 50 ms), seed 42. The fate
+and arrival time of every packet, written as CSV by `latency_network_tool`, is
+the same file byte for byte in all four builds (MSVC and clang-cl, Debug and
+Release).
+
+| | Asked | Got |
+|---|---|---|
+| Lost | 5% | 504 (5.0%) |
+| Duplicated | 1% of the rest | 90 (0.9%) |
+| Held back | 1% of the rest | 83 (0.9%) |
+| One-way delay | 65 to 85 ms, plus 50 if held back | 66 to 135 ms, mean 75.8 |
+
+- Control: seed 43 loses 484 packets, only 36 of them in common with seed 42.
+- The lost packets of one short run are written in a test.
+- 170 packets (1.8% of those received) were overtaken by a newer one, about
+  twice the number held back: 10 ms of jitter is enough to swap neighbours sent
+  16.7 ms apart.
+- The split-screen picture after 240 bot ticks is identical in all four builds.
+- The step 1 recording still verifies.
+
+**Caught: a test that passed for the wrong reason.** "Changing the latency does
+not change which packets are lost" was green before the network existed, because
+both runs lost everything. It now also checks that some packets, but not all,
+are lost.
+
+**Decisions**
+- Every packet uses five random draws, needed or not. Otherwise one more
+  duplicate would shift the luck of all later packets, and two settings could not
+  be compared on the same bad luck.
+- Raising the loss rate keeps the packets already lost and adds others.
+- Each direction and each player has its own random generator.
+- The server sends whole states, 32 to 288 bytes, not differences from the last
+  one. Simpler, and a lost packet is repaired by the next one. Bandwidth is not
+  what this project measures.
+
+**Limits**
+- Losses are independent. Real ones often come in bursts, which is harder. To
+  reconsider at the measurements.
+- The inputs still reach the server instantly, without the network, so the delay
+  on screen is one way only (about 5 ticks). Step 3 sends them through it too.
