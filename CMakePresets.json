@@ -6,6 +6,11 @@
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/${presetName}"
+    },
+    {
+      "name": "clang-cl",
+      "inherits": "msvc",
+      "toolset": "ClangCL"
     }
   ],
   "buildPresets": [
@@ -17,6 +22,16 @@
     {
       "name": "msvc-release",
       "configurePreset": "msvc",
+      "configuration": "Release"
+    },
+    {
+      "name": "clang-cl-debug",
+      "configurePreset": "clang-cl",
+      "configuration": "Debug"
+    },
+    {
+      "name": "clang-cl-release",
+      "configurePreset": "clang-cl",
       "configuration": "Release"
     }
   ],
@@ -35,6 +50,28 @@
     {
       "name": "msvc-release",
       "configurePreset": "msvc",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "clang-cl-debug",
+      "configurePreset": "clang-cl",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "clang-cl-release",
+      "configurePreset": "clang-cl",
       "configuration": "Release",
       "output": {
         "outputOnFailure": true
