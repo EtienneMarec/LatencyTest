@@ -80,6 +80,28 @@ bool any_hit(const Bullets& bullets, const Player& target) {
     });
 }
 
+// FNV-1a, 64 bits: simple, fast enough, and sensitive to every byte.
+class Fnv1a {
+public:
+    // Always the same 4 bytes in the same order, whatever the machine.
+    void add(std::uint32_t value) {
+        for (int shift = 0; shift < 32; shift += 8) {
+            value_ ^= (value >> shift) & 0xFFU;
+            value_ *= 0x100000001B3U;
+        }
+    }
+
+    void add(Vec2 v) {
+        add(static_cast<std::uint32_t>(v.x));
+        add(static_cast<std::uint32_t>(v.y));
+    }
+
+    [[nodiscard]] std::uint64_t value() const { return value_; }
+
+private:
+    std::uint64_t value_ = 0xCBF29CE484222325U;
+};
+
 }  // namespace
 
 State initial_state() {
@@ -121,8 +143,31 @@ State step(const State& state, const Inputs& inputs) {
     return next;
 }
 
-std::uint64_t hash_state(const State& /*state*/) {
-    return 0;
+std::uint64_t hash_state(const State& state) {
+    // Field by field, never the raw memory: the compiler leaves padding bytes
+    // between fields, and their content is not part of the game.
+    //
+    // The bindings list every field on purpose. Adding one to a struct breaks
+    // the build here, so no field can be forgotten.
+    Fnv1a hash;
+    const auto& [tick, players, all_bullets] = state;
+    hash.add(tick);
+    for (const Player& player : players) {
+        const auto& [position, facing, cooldown, score] = player;
+        hash.add(position);
+        hash.add(facing);
+        hash.add(cooldown);
+        hash.add(score);
+    }
+    for (const Bullets& bullets : all_bullets) {
+        for (const Bullet& bullet : bullets) {
+            const auto& [position, velocity, active] = bullet;
+            hash.add(position);
+            hash.add(velocity);
+            hash.add(active ? 1U : 0U);
+        }
+    }
+    return hash.value();
 }
 
 }  // namespace sim

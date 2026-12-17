@@ -27,5 +27,8 @@ endif()
 
 enable_testing()
 add_subdirectory(src/sim)
+add_subdirectory(src/bots)
+add_subdirectory(src/replay)
+add_subdirectory(src/tools)
 add_subdirectory(src/app)
 add_subdirectory(tests)
