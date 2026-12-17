@@ -17,14 +17,15 @@ Target conditions: 150 ms round trip, 5% packet loss.
 ## Simulation (src/sim)
 - `step(state, inputs)`: no clock, no I/O, no floating point, no platform code.
 - No dependency on raylib or on networking code.
-- 60 ticks per second. Seeded random generator stored in the state.
+- 60 ticks per second. No randomness in the rules so far; if some is added, its
+  seeded generator lives in the state.
 - Hash the state field by field, never its raw memory (padding bytes).
 
 ## Commands
-- Configure: `cmake --preset msvc`
-- Build: `cmake --build --preset msvc-debug` (or `msvc-release`)
-- Test: `ctest --preset msvc-debug` (or `msvc-release`)
-- Window check: `latency_app --smoke out.png` runs 60 ticks, saves the last frame, exits
+- Configure: `cmake --preset msvc` (or `clang-cl`)
+- Build: `cmake --build --preset msvc-debug` (or `msvc-release`, `clang-cl-debug`, `clang-cl-release`)
+- Test: `ctest --preset msvc-debug` (same names); all four must pass
+- Window check: `latency_app --smoke out.png` plays 240 bot ticks, saves the last frame, exits
 
 ## Out of scope (remind the user if the work drifts)
 More than 2 players, matchmaking, accounts, encryption, anti-cheat,

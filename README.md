@@ -29,7 +29,7 @@ At 150 ms round trip and 5% loss:
 | Step | Content | Proof |
 |---|---|---|
 | 0 | Skeleton: CMake, raylib, one automated test | done, see the [journal](docs/journal.md) |
-| 1 | Deterministic simulation, input recording and replay | |
+| 1 | Deterministic simulation, input recording and replay | 10,000 ticks, same hash with two compilers, Debug and Release |
 | 2 | Simulated network, split screen | |
 | 3 | Naive version with a server | |
 | 4 | Prediction, reconciliation, interpolation | |
@@ -37,6 +37,17 @@ At 150 ms round trip and 5% loss:
 | 6 | Real UDP | |
 | 7 | Automated measurements | |
 | 8 | Showcase | |
+
+## Rules
+
+Two players in a closed arena, 60 ticks per second, 60-second matches. Move in
+8 directions, fire in the last direction moved. Bullets are slow enough to be
+dodged. A hit scores a point and puts both players back at their start.
+
+| | Move | Fire |
+|---|---|---|
+| Blue | W A S D (Z Q S D on AZERTY) | Space |
+| Red | Arrows | Enter |
 
 ## Build
 
@@ -48,4 +59,12 @@ cmake --preset msvc
 cmake --build --preset msvc-release
 ctest --preset msvc-release
 build/msvc/src/app/Release/latency_app.exe
+```
+
+Record a match, watch it again, then check it tick by tick:
+
+```
+build/msvc/src/app/Release/latency_app.exe --record match.ltrp
+build/msvc/src/app/Release/latency_app.exe --replay match.ltrp
+build/msvc/src/tools/Release/latency_replay_tool.exe verify match.ltrp
 ```
