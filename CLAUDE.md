@@ -33,6 +33,7 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Build: `cmake --build --preset msvc-debug` (or `msvc-release`, `clang-cl-debug`, `clang-cl-release`)
 - Test: `ctest --preset msvc-debug` (same names); all four must pass
 - Window check: `latency_app --smoke out.png` plays 240 bot ticks, saves the last frame, exits
+- Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 
 ## Out of scope (remind the user if the work drifts)
 More than 2 players, matchmaking, accounts, encryption, anti-cheat,
