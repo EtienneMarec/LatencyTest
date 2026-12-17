@@ -1,6 +1,7 @@
 add_executable(latency_tests
     main.cpp
     hash_test.cpp
+    messages_test.cpp
     network_options_test.cpp
     network_test.cpp
     replay_test.cpp
