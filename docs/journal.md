@@ -670,8 +670,8 @@ player's machine; the server works 1.8 µs per tick on average.
   the process (not checked); the 99th percentile stays under 5 µs.
 - [Rollback cost](media/step7-rollback-cost.png): a straight line, about
   48 ns per tick played again, plus 5 ns (least squares over 1 to 16 ticks).
-  8 ticks: 380 ns. A normal tick of
-  a peer costs more (708 ns): it builds and reads messages, hashes the
+  8 ticks: 382 ns in the committed CSV. A normal tick of
+  a peer costs more (710 ns): it builds and reads messages, hashes the
   confirmed state and composes the screen. The replays run 20 times in a row,
   with the state in the cache; a real rollback can cost more.
 
