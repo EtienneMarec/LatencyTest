@@ -29,7 +29,8 @@ inline constexpr const char* kUsage =
     "  --bullets all    prediction: bullets shown in the present: all, or own\n"
     "  --delay 2        rollback: ticks between a key press and the tick it is played at\n"
     "  --limit 8        rollback: most ticks played with guessed keys, 1 to 30\n"
-    "  --late 0         rollback: ticks player 2 starts after player 1\n";
+    "  --late 0         rollback: ticks player 2 starts after player 1\n"
+    "  --sync on        rollback: a player ahead of the other waits for it: on, or off\n";
 
 // Reads "--name value" pairs. Returns nothing if any of them is wrong.
 [[nodiscard]] std::optional<Options> parse_options(std::span<const char* const> arguments);

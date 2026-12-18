@@ -54,6 +54,9 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
         } else if (name == "--limit") {
             ok = parse(text, methods::kMaxRollbackLimit, options.settings.rollback_limit) &&
                  options.settings.rollback_limit >= 1;
+        } else if (name == "--sync") {
+            ok = text == "on" || text == "off";
+            options.settings.time_sync = text == "on";
         } else if (name == "--late") {
             ok = parse(text, 600, options.settings.late_start_ticks);
         } else if (name == "--bullets") {
