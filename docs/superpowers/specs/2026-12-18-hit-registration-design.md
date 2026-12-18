@@ -106,7 +106,12 @@ How to let a server decide a hit against a past moment without breaking a pure
   undone separately, so players slide along walls). Slow bullets stop at them.
   The exact layout is the builder's call: it needs corners to peek around, and
   a lane where a runner crosses open ground between two covers.
-- The tracer of each shot is drawn for a few frames.
+- The tracer of each shot is drawn for a few frames. The state keeps the last
+  tick's shot of each player (fired, origin, aim, hit), hashed, so the window
+  and the measures read it from the state.
+- With prediction, the client plays its own shot against the opponent where
+  its screen shows them: the hit it shows is the hit the shooter saw, and a
+  refusal from the server becomes a correction.
 
 ### Per-player network conditions
 
@@ -157,7 +162,10 @@ server.
 ### Bots and scenarios (src/bots, tools)
 
 Random matches rarely produce clean duels, so the measures use **scenarios**
-on top of full matches:
+on top of full matches. Each scenario is an arena (`kPeek`, `kCrossing`, next
+to `kOpen` and `kWalls`) with its own walls and spawns; a hit restarts the
+round at the same spawns with the roles swapped, so one match is a series of
+duels (refinement from the plan):
 
 - **Peek**: one player holds an angle without moving; the other walks out from
   behind a wall. Each fires at the first sight of the other, after a reaction
