@@ -36,7 +36,7 @@ At 150 ms round trip and 5% loss:
 | 3 | Naive version with a server | delay between a key and the screen follows the round trip: 167.9 ms on average at 150 ms and 5% loss (199 ms with the server buffer added in step 4) |
 | 4 | Prediction, reconciliation, interpolation | own keys on screen at once instead of 199 ms; opponent jumps per match down from 76 to 0, for 46 ms more delay on the opponent; [video](docs/media/compare.mp4) |
 | 5 | Rollback with desync detection | both machines end every match on the same state (96 matches, no desync); opponent's keys seen after 84 ms instead of 245 ms, peer to peer with the same conditions per link, at the cost of about 290 opponent jumps per match with random bots (median 16 px); own keys 33 ms late (2 ticks of input delay); [video](docs/media/compare-rollback.mp4) |
-| 6 | Real UDP | |
+| 6 | Real UDP | two processes over UDP on one PC, target conditions added: same hash for every one of the 3600 ticks in 6 matches out of 6, including with one clock running 1% fast; [script](scripts/udp_proof.ps1), [windows](docs/media/udp-windows.png) |
 | 7 | Automated measurements | |
 | 8 | Showcase | |
 
@@ -105,4 +105,25 @@ towards the opponent they see and fire:
 ```
 build/msvc/src/tools/Release/latency_delay_tool.exe --sweep
 build/msvc/src/tools/Release/latency_delay_tool.exe --aim --method prediction --bullets all
+```
+
+Play rollback over real UDP, one process per player. On one machine, player N
+listens on 127.0.0.1:700N; `--local` and `--remote` give other addresses. The
+network options are added on top of the real network (the target conditions by
+default). In a window, with the keyboard or a bot:
+
+```
+build/msvc/src/app/Release/latency_app.exe --udp --player 0
+build/msvc/src/app/Release/latency_app.exe --udp --player 1 --bot
+```
+
+Without a window, with bots: each player writes the hash of every confirmed
+tick, then `--compare` gives the first tick where they differ. The script plays
+six such matches and gathers what each player measured:
+
+```
+build/msvc/src/tools/Release/latency_peer.exe --player 0 --hashes a.csv
+build/msvc/src/tools/Release/latency_peer.exe --player 1 --hashes b.csv
+build/msvc/src/tools/Release/latency_peer.exe --compare a.csv b.csv
+powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1
 ```

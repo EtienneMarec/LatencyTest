@@ -481,3 +481,128 @@ Made with:
 latency_app --compare --left prediction --frames <dir> --method rollback
 ffmpeg -framerate 60 -i <dir>/frame_%05d.png -c:v libx264 -crf 28 -pix_fmt yuv420p compare-rollback.mp4
 ```
+
+## 2026-12-18: step 6, real UDP
+
+**What was built.** Rollback only (user's choice): the two server methods stay
+on the simulated network.
+
+- `net::UdpTransport`: a non-blocking Winsock UDP socket behind the same
+  `net::Transport` interface as the simulated network. It knows one remote
+  address and drops packets from anyone else.
+- `net::Impairment` and `net::ImpairedTransport`: the simulated network's
+  latency, jitter, loss, duplicates and reordering, taken out of
+  `SimulatedNetwork` so that they can sit in front of any transport (user's
+  choice: the target conditions are added on top of the real network). Still
+  5 random draws per packet. `SimulatedNetwork` is now two `Impairment`s; the
+  step 5 sweep gives the same CSV rows as before, byte for byte (naive,
+  prediction and rollback, seeds 1 and 5, random and aiming bots).
+- `protocol::HelloMessage` (3 bytes: kind, protocol version, input delay). A
+  peer sends one every 100 ms until it hears the other. Peers with another
+  version or input delay refuse each other: with different delays, the same
+  key would be played at different ticks and the games would split at once.
+- `online::PeerLink`: one `RollbackPeer`, one UDP socket, the added conditions,
+  and the hello. The caller gives the time, as everywhere in the network code.
+- `latency_peer`: one player per process, played by a bot, no window. It runs
+  on the real clock (`steady_clock`), writes the hash of every confirmed tick
+  to a file, and prints what it measured as one CSV line. `--compare a b` gives
+  the first tick where two hash files differ. `--clock-rate` makes this
+  player's game clock run faster or slower than real time (the network's time
+  stays real), as two machines' clocks would.
+- `--sync off` turns off the time sync of step 5, to measure what it does.
+- `scripts/udp_proof.ps1`: starts both processes for each run, compares their
+  hash files, and gathers the CSV lines.
+- `latency_app --udp --player N`: one window per player, keyboard or `--bot`.
+  Each window only shows what its machine knows, so there are no hollow
+  circles: no machine knows the true game before both keys arrive.
+  The window's drawing moved to `src/app/view.cpp`; the smoke image before and
+  after is the same file, byte for byte.
+
+**Proof.** Six matches of 60 s (3600 ticks), two processes on this PC over
+127.0.0.1, with the target conditions added (150 ms round trip, 10 ms jitter,
+5% loss, 1% duplicates, 1% reordered), input delay 2, limit 8. Every run ends
+with **the same hash for all 3600 confirmed ticks on both players**. One line
+per player in
+[docs/data/step6-udp.csv](data/step6-udp.csv):
+
+| Run | Red's clock | Sync | Rollbacks (Blue/Red) | Deepest | Waits (Blue/Red) | Opponent jumps (Blue/Red) | Median jump (px) |
+|---|---|---|---|---|---|---|---|
+| seed 1 | 1.00 | on | 179 / 182 | 5 / 5 | 0 / 0 | 132 / 156 | 16 / 17 |
+| seed 2 | 1.00 | on | 179 / 182 | 3 / 6 | 0 / 0 | 99 / 157 | 12 / 20 |
+| seed 3 | 1.00 | on | 179 / 182 | 5 / 5 | 1 / 0 | 143 / 132 | 20 / 14 |
+| seed 4 | 1.00 | on | 179 / 182 | 4 / 5 | 0 / 0 | 134 / 156 | 16 / 16 |
+| fast, sync | 1.01 | on | 178 / 182 | 5 / 6 | 0 / 35 | 80 / 158 | 12 / 24 |
+| fast, no sync | 1.01 | off | 88 / 182 | 4 / 8 | 0 / 33 | 35 / 158 | 12 / 28 |
+
+Added losses: 158 to 207 packets of about 3700 per player and run (4.3% to
+5.6%). Each match took 61.0 s: 60 s of play, then 1 s to send the last keys.
+
+What the numbers say:
+- *Same final state for seeds 1 to 4.* The bots' keys do not depend on the
+  seed; the seed only changes the network's luck. Different packet luck,
+  different rollbacks, same game: what the rollback is for. Seed 3's one wait
+  does not change it: as I read the code, it came in the last 2 ticks, whose
+  keys would be played after the end of the match. A wait anywhere else shifts
+  every later bot key by one tick, which is why the two fast runs end on other
+  states.
+- *Rollbacks per player do not change with the seed* (179 and 182). One way is
+  75 ms, 4.5 ticks, more than the 2 ticks of input delay: every time the
+  opponent changes keys, the guess is wrong once. The count is the number of
+  times the other bot changes keys.
+- *Opponent jumps per player (99 to 158)* match step 5's simulated network
+  (294 per match for both players together).
+- *A clock 1% fast* plays 36 extra ticks in 60 s. With sync, Red waited 33
+  times on the sync and 2 on the limit, 35 in all: the clock drift is caught.
+  Without sync, the limit catches it instead (33 waits), but Red then runs up
+  to 8 ticks ahead: its rollbacks go 8 ticks deep instead of 5 or 6, and its
+  median opponent jump grows from 16 to 28 px. Blue, behind, gets Red's keys
+  before it needs them half of the time: 88 rollbacks instead of 179. Being
+  behind is comfortable for the one behind and costly for the one ahead; the
+  sync keeps the cost even.
+- *Longest gap between two loops*: 7.7 to 16.9 ms in these runs, under one
+  tick, with Windows' timer set to 1 ms (`timeBeginPeriod`): at the default
+  15.6 ms, a 1 ms sleep can last a whole tick. The first match, run by hand
+  before the script, had one gap of 121 ms on Blue and 86 ms on Red, cause not
+  checked; that match still ended in sync.
+
+Two windows with bots (`latency_app --udp --player N --bot --end-image`) both
+ended on the same picture, confirmed to tick 3600, "in sync"; Red's window
+waited 11 times to stay level with Blue's.
+[docs/media/udp-windows.png](media/udp-windows.png).
+
+A test (`tests/peer_link_test.cpp`) plays 600 ticks between two `PeerLink`s
+over real sockets in one process, with time given by the test, and checks
+equal hashes; another checks that a peer with another input delay is refused.
+Ten runs in a row passed.
+
+**Limits.** All of it on one PC, over 127.0.0.1: the real network adds almost
+nothing, and the conditions are added in software. Two machines were not
+tried. The sockets bind to 127.0.0.1 by default so that Windows does not ask
+for a firewall rule; playing between two machines needs `--local` with the
+machine's own address, and the firewall rule.
+
+**Failed or surprising**
+- *Windows reports a lost packet on the next receive.* Sending UDP to a port
+  where nobody listens yet makes the next `recvfrom` fail with
+  `WSAECONNRESET`, on a connectionless socket. It happens when one player starts
+  before the other, or after the other has closed. The transport ignores it and
+  counts it (`udp_errors`: 0 to 3 per run).
+
+**Decisions**
+- No acknowledgements. Each packet still carries the last 8 inputs, as in
+  step 5. Over UDP with 5% loss, no input was lost for good in any run, and no
+  match stalled.
+- The game clock and the network clock are separate: `--clock-rate` changes
+  only the first, as a slow or fast machine would.
+- Different input delays are refused at hello rather than negotiated: two
+  players can agree before starting, and the code stays simple.
+- `--sync` and `--clock-rate` were added to measure the step 5 time sync with a
+  real cause of drift, not to be used in play.
+
+Made with:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1 -Out docs/data/step6-udp.csv
+latency_app --udp --player 0 --bot --end-image a.png   (and --player 1, at the same time)
+ffmpeg -i a.png -i b.png -filter_complex "[0][1]hstack" udp-windows.png
+```
