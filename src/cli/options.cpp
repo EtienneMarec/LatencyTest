@@ -1,6 +1,7 @@
 #include "cli/options.hpp"
 
 #include <charconv>
+#include <iterator>
 #include <string_view>
 
 namespace cli {
@@ -73,6 +74,18 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             options.settings.time_sync = text == "on";
         } else if (name == "--late") {
             ok = parse(text, 600, options.settings.late_start_ticks);
+        } else if (name == "--weapon") {
+            ok = text == "bullets" || text == "hitscan";
+            options.settings.rules.weapon = text == "hitscan" ? sim::Weapon::kHitscan : sim::Weapon::kBullets;
+        } else if (name == "--arena") {
+            constexpr std::string_view kArenas[] = {"open", "walls", "peek", "crossing"};
+            static_assert(std::size(kArenas) == sim::kArenaCount);
+            for (int arena = 0; arena < sim::kArenaCount; ++arena) {
+                if (text == kArenas[arena]) {
+                    ok = true;
+                    options.settings.rules.arena = static_cast<sim::Arena>(arena);
+                }
+            }
         } else if (name == "--bullets") {
             ok = text == "own" || text == "all";
             options.settings.bullets =

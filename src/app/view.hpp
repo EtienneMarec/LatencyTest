@@ -2,6 +2,7 @@
 
 #include <raylib.h>
 
+#include <array>
 #include <cstdint>
 
 #include "sim/sim.hpp"
@@ -39,9 +40,35 @@ inline constexpr Keys kKeys[sim::kPlayerCount] = {
 void begin_view(int left);
 void end_view();
 
-// The players and bullets of `seen`, and hollow circles where the players
-// really are, if `real` is given.
+// The walls, players, bullets and shots of `seen`, and hollow circles where
+// the players really are, if `real` is given.
 void draw_state(const sim::State& seen, const sim::State* real);
+
+// The tracer of an instant shot, from the shooter to the first wall or edge
+// it meets: green if it hit, else the shooter's colour. `fade` goes from 1
+// (just fired) to 0.
+void draw_tracer(const sim::Shot& shot, int shooter, sim::Arena arena, float fade);
+
+// A shot lasts one tick in the game: this keeps each player's last one on one
+// screen for a few ticks, so that it can be seen.
+class Tracers {
+public:
+    // Call after each tick with what the screen shows.
+    void remember(const sim::State& seen);
+    // Call between begin_view and end_view.
+    void draw(const sim::State& seen) const;
+
+private:
+    static constexpr std::uint32_t kTicks = 15;  // A quarter of a second.
+    std::array<sim::Shot, sim::kPlayerCount> shots_{};
+    std::array<std::uint32_t, sim::kPlayerCount> ticks_{};
+};
+
+// The keys, with the aim pointing from `own` (the player's circle as their
+// view shows it) to the mouse, in the view starting `left` pixels from the
+// window's left edge. The left mouse button fires too.
+[[nodiscard]] sim::PlayerInput with_mouse_aim(sim::PlayerInput keys, sim::Vec2 own, int left);
+
 // The view's title, the keys held and the score, at the top.
 void draw_header(const char* title, int viewer, sim::PlayerInput keys, const sim::State& seen);
 

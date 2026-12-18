@@ -37,6 +37,7 @@ struct View {
     const methods::Session* game;
     int viewer;
     const char* method;  // Shown in the title in --compare, else nullptr.
+    Tracers tracers{};
 };
 
 // Draws what this player sees, plus hollow circles where the players really are
@@ -50,6 +51,7 @@ void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys)
 
     begin_view(left);
     draw_state(seen, &real);
+    view.tracers.draw(seen);
     const char* title = view.method != nullptr
                             ? TextFormat("%s's screen, %s", kPlayerNames[viewer], view.method)
                             : TextFormat("%s's screen", kPlayerNames[viewer]);
@@ -255,11 +257,14 @@ int main(int argc, char** argv) {
     if (arguments->compare) {
         add_game(arguments->left);
         add_game(options.settings.method);
-        views = {View{games[0].get(), 0, methods::name(arguments->left)},
-                 View{games[1].get(), 0, methods::name(options.settings.method)}};
+        views = {View{.game = games[0].get(), .viewer = 0, .method = methods::name(arguments->left)},
+                 View{.game = games[1].get(),
+                      .viewer = 0,
+                      .method = methods::name(options.settings.method)}};
     } else {
         add_game(options.settings.method);
-        views = {View{games[0].get(), 0, nullptr}, View{games[0].get(), 1, nullptr}};
+        views = {View{.game = games[0].get(), .viewer = 0, .method = nullptr},
+                 View{.game = games[0].get(), .viewer = 1, .method = nullptr}};
     }
     const methods::Session& game = *games[0];
     const bool frames = arguments->frames != nullptr;
@@ -291,9 +296,12 @@ int main(int argc, char** argv) {
         }
         if (arguments->compare) {
             // Only Blue's screen is shown: Red is a bot.
-            return {read_keyboard(kKeys[0]), bots.next()[1]};
+            return {with_mouse_aim(read_keyboard(kKeys[0]), game.screen(0).players[0].position, 0),
+                    bots.next()[1]};
         }
-        return {read_keyboard(kKeys[0]), read_keyboard(kKeys[1])};
+        // Blue aims with the mouse; Red, without one, shoots straight ahead.
+        return {with_mouse_aim(read_keyboard(kKeys[0]), game.screen(0).players[0].position, 0),
+                read_keyboard(kKeys[1])};
     };
     // When saving frames, time is one tick per frame, however long a frame
     // takes to save.
@@ -321,6 +329,9 @@ int main(int argc, char** argv) {
             }
             for (const auto& each : games) {
                 each->tick(pressed);
+            }
+            for (View& view : views) {
+                view.tracers.remember(view.game->screen(view.viewer));
             }
         }
 

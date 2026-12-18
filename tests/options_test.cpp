@@ -50,6 +50,17 @@ TEST_CASE("each player can have its own network") {
     CHECK(cli::same_network(*cli::parse_options({})));
 }
 
+TEST_CASE("the weapon and the arena are read") {
+    const std::vector<const char*> arguments{"--weapon", "hitscan", "--arena", "crossing"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->settings.rules ==
+          sim::Rules{.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kCrossing});
+    CHECK(cli::parse_options({})->settings.rules == sim::Rules{});
+    const std::vector<const char*> peek{"--arena", "peek"};
+    CHECK(cli::parse_options(peek)->settings.rules.arena == sim::Arena::kPeek);
+}
+
 TEST_CASE("rollback options are read") {
     const std::vector<const char*> arguments{"--method", "rollback", "--delay", "2",
                                              "--limit",  "12",       "--late",  "10",
@@ -75,7 +86,7 @@ TEST_CASE("wrong options are refused") {
         {"--buffer", "61"}, {"--interp", "61"}, {"--method", "lockstep"}, {"--bullets", "none"},
         {"--delay", "11"},  {"--limit", "0"},  {"--limit", "31"}, {"--late", "601"}, {"--sync", "yes"},
         {"--rtt", "30,"},   {"--rtt", ",30"},  {"--rtt", "30,200,50"}, {"--loss", "5,101"},
-        {"--rtt", "30;200"},
+        {"--rtt", "30;200"}, {"--weapon", "laser"}, {"--arena", "maze"}, {"--arena", ""},
     };
     for (const auto& arguments : wrong) {
         CAPTURE(arguments[0]);

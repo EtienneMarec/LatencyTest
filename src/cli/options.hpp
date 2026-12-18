@@ -34,7 +34,9 @@ inline constexpr const char* kUsage =
     "  --delay 2        rollback: ticks between a key press and the tick it is played at\n"
     "  --limit 8        rollback: most ticks played with guessed keys, 1 to 30\n"
     "  --late 0         rollback: ticks player 2 starts after player 1\n"
-    "  --sync on        rollback: a player ahead of the other waits for it: on, or off\n";
+    "  --sync on        rollback: a player ahead of the other waits for it: on, or off\n"
+    "  --weapon bullets slow bullets, or hitscan: an instant shot along the aim\n"
+    "  --arena open     open, walls, peek (one corner) or crossing (an open lane)\n";
 
 // Whether both players have the same network.
 [[nodiscard]] inline bool same_network(const Options& options) {

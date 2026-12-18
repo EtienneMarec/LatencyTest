@@ -80,7 +80,7 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
 }
 
 void draw(const online::PeerLink& link, const online::Config& config, sim::PlayerInput keys,
-          bool finished) {
+          bool finished, const Tracers& tracers) {
     const int viewer = config.player;
     const methods::RollbackPeer& peer = link.peer();
     const sim::State& seen = peer.screen().state;
@@ -89,6 +89,7 @@ void draw(const online::PeerLink& link, const online::Config& config, sim::Playe
     begin_view(0);
     // No hollow circles: no machine knows the real game before both keys arrive.
     draw_state(seen, nullptr);
+    tracers.draw(seen);
     draw_header(TextFormat("%s's screen, rollback over UDP", kPlayerNames[viewer]), viewer, keys,
                 seen);
     if (!link.connected()) {
@@ -159,6 +160,7 @@ int run_online(std::span<const char* const> all) {
     bots::RandomInputs bots(kBotSeed);
     TickClock clock;
     sim::PlayerInput keys{};
+    Tracers tracers;
     bool ok = true;
     while (!WindowShouldClose()) {
         const Clock::time_point now = Clock::now();
@@ -168,9 +170,12 @@ int run_online(std::span<const char* const> all) {
         if (link->connected()) {
             const int ticks = clock.advance(elapsed.count());
             for (int i = 0; i < ticks; ++i) {
-                keys = arguments->bot ? bots.next()[config.player]
-                                      : read_keyboard(kKeys[config.player]);
+                const sim::Vec2 own = link->peer().screen().state.players[config.player].position;
+                keys = arguments->bot
+                           ? bots.next()[config.player]
+                           : with_mouse_aim(read_keyboard(kKeys[config.player]), own, 0);
                 link->tick(keys);
+                tracers.remember(link->peer().screen().state);
             }
         }
         if (!finished && link->peer().confirmed_tick() == sim::kMatchTicks) {
@@ -179,7 +184,7 @@ int run_online(std::span<const char* const> all) {
         const bool last = arguments->end_image != nullptr && finished && now - *finished > kLinger;
 
         BeginDrawing();
-        draw(*link, config, keys, finished.has_value());
+        draw(*link, config, keys, finished.has_value(), tracers);
         if (last) {
             ok = save_frame(arguments->end_image);
         }
