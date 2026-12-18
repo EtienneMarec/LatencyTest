@@ -1,5 +1,6 @@
 add_executable(latency_tests
     main.cpp
+    duelist_test.cpp
     hash_test.cpp
     messages_test.cpp
     naive_test.cpp
