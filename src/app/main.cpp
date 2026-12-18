@@ -83,7 +83,8 @@ const char* keys_text(sim::PlayerInput keys) {
 }
 
 // Draws what this player sees, plus hollow circles where the players really are
-// on the server: the gap between the two is the latency.
+// (on the server, or with rollback, with every key taken so far): the gap
+// between the two is the latency.
 void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys) {
     constexpr Color kColors[sim::kPlayerCount] = {BLUE, RED};
     const methods::Session& game = *view.game;
@@ -121,13 +122,13 @@ void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys)
     DrawText(keys_text(keys), 12, 40, 24, GRAY);
     DrawText(TextFormat("%d - %d", seen.players[0].score, seen.players[1].score),
              kArenaWidth / 2 - 30, 10, 30, DARKGRAY);
-    // Ticks ahead of the server (+) or behind it (-).
+    // Ticks ahead of the real game (+) or behind it (-).
     const methods::Screen& screen = game.view(viewer);
-    const auto from_server = [&](std::uint32_t tick) {
+    const auto from_real = [&](std::uint32_t tick) {
         return static_cast<long long>(tick) - static_cast<long long>(real.tick);
     };
-    DrawText(TextFormat("ticks from the server: you %+lld, opponent %+lld",
-                        from_server(screen.state.tick), from_server(screen.opponent_tick)),
+    DrawText(TextFormat("ticks from the real game: you %+lld, opponent %+lld",
+                        from_real(screen.state.tick), from_real(screen.opponent_tick)),
              12, kArenaHeight - 32, 24, GRAY);
     if (finished) {
         DrawText("end", kArenaWidth / 2 - 20, kArenaHeight / 2, 30, DARKGRAY);
@@ -165,26 +166,27 @@ void draw(const std::array<View, 2>& views, const cli::Options& options, bool fi
                             mean_ms(game.metrics(1 - viewer).opponent_delays)),
                  x, kViewHeight + 30, 20, RAYWHITE);
         const methods::PlayerMetrics& metrics = game.metrics(viewer);
-        DrawText(TextFormat("corrections: %zu, jumps: yours %d, opponent's %d",
-                            game.client_metrics(viewer).corrections.size(), metrics.own_jumps,
+        const methods::ClientMetrics& client = game.client_metrics(viewer);
+        DrawText(TextFormat("corrections: %zu, rollbacks: %zu, jumps: yours %d, opponent's %d",
+                            client.corrections.size(), client.rollbacks.size(), metrics.own_jumps,
                             metrics.opponent_jumps),
                  x, kViewHeight + 56, 20, LIGHTGRAY);
         const net::Stats& up = game.stats_to_server(viewer);
         const net::Stats& down = game.stats_to_client(viewer);
-        DrawText(TextFormat("lost: %d of %d keys sent, %d of %d states received", up.lost, up.sent,
+        DrawText(TextFormat("lost: %d of %d packets sent, %d of %d received", up.lost, up.sent,
                             down.lost, down.sent),
                  x, kViewHeight + 82, 20, LIGHTGRAY);
     }
     const net::Conditions& conditions = options.conditions;
     const methods::Settings& settings = options.settings;
     DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
-                        "reordered %d%%, seed %llu, buffer %d, interpolation %d",
+                        "reordered %d%%, seed %llu, buffer %d, interp %d, delay %d",
                         static_cast<double>(conditions.latency.count()) * 2.0 / 1000.0,
                         static_cast<double>(conditions.jitter.count()) / 1000.0,
                         conditions.loss_percent, conditions.duplicate_percent,
                         conditions.reorder_percent,
                         static_cast<unsigned long long>(options.seed), settings.buffer_ticks,
-                        settings.interpolation_ticks),
+                        settings.interpolation_ticks, settings.input_delay_ticks),
              10, kViewHeight + 6, 20, RAYWHITE);
 }
 
@@ -201,7 +203,7 @@ bool save_frame(const char* path) {
 struct Arguments {
     Mode mode = Mode::kPlay;
     const char* path = nullptr;    // Unused in kPlay.
-    bool compare = false;          // Blue's screen with naive and with prediction.
+    bool compare = false;          // Blue's screen with naive and with --method.
     const char* frames = nullptr;  // Directory for one image per tick, or nullptr.
     cli::Options network;
 };
@@ -255,7 +257,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
                      "                   [--compare] [--frames <directory>] [options]\n"
-                     "  --compare  Blue's screen with the naive method, and with prediction\n"
+                     "  --compare  Blue's screen with the naive method, and with --method\n"
                      "  --frames   plays %u ticks, saving one image per tick\n%s",
                      kFrameTicks,
                      cli::kUsage);
@@ -291,8 +293,9 @@ int main(int argc, char** argv) {
     std::array<View, 2> views{};
     if (arguments->compare) {
         add_game(methods::Method::kNaive);
-        add_game(methods::Method::kPrediction);
-        views = {View{games[0].get(), 0, "naive"}, View{games[1].get(), 0, "prediction"}};
+        add_game(options.settings.method);
+        views = {View{games[0].get(), 0, "naive"},
+                 View{games[1].get(), 0, methods::name(options.settings.method)}};
     } else {
         add_game(options.settings.method);
         views = {View{games[0].get(), 0, nullptr}, View{games[0].get(), 1, nullptr}};

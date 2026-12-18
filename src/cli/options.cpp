@@ -45,9 +45,17 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
         } else if (name == "--interp") {
             ok = parse(text, 60, options.settings.interpolation_ticks);
         } else if (name == "--method") {
-            ok = text == "naive" || text == "prediction";
-            options.settings.method =
-                text == "naive" ? methods::Method::kNaive : methods::Method::kPrediction;
+            ok = text == "naive" || text == "prediction" || text == "rollback";
+            options.settings.method = text == "naive"        ? methods::Method::kNaive
+                                      : text == "prediction" ? methods::Method::kPrediction
+                                                             : methods::Method::kRollback;
+        } else if (name == "--delay") {
+            ok = parse(text, 10, options.settings.input_delay_ticks);
+        } else if (name == "--limit") {
+            ok = parse(text, methods::kMaxRollbackLimit, options.settings.rollback_limit) &&
+                 options.settings.rollback_limit >= 1;
+        } else if (name == "--late") {
+            ok = parse(text, 600, options.settings.late_start_ticks);
         } else if (name == "--bullets") {
             ok = text == "own" || text == "all";
             options.settings.bullets =

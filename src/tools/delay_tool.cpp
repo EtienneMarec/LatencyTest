@@ -35,6 +35,8 @@ double milliseconds(double ticks) {
 // first tick after it lands, so each one way trip is rounded up to whole
 // ticks; then the server keeps the input for its buffer. Prediction shows the
 // player's own keys at once, and the opponent a few ticks later still.
+// Rollback shows own keys after the input delay, and the opponent's after one
+// trip, or the input delay if it is longer.
 struct Expected {
     double own_ms;
     double opponent_ms;
@@ -47,6 +49,11 @@ Expected expected(const cli::Options& options) {
     const double naive = milliseconds(static_cast<double>(2 * one_way_ticks + settings.buffer_ticks));
     if (settings.method == methods::Method::kNaive) {
         return {naive, naive};
+    }
+    if (settings.method == methods::Method::kRollback) {
+        const long long delay = settings.input_delay_ticks;
+        return {milliseconds(static_cast<double>(delay)),
+                milliseconds(static_cast<double>(std::max(one_way_ticks, delay)))};
     }
     return {0.0, naive + milliseconds(settings.interpolation_ticks)};
 }
@@ -108,6 +115,10 @@ void play(const cli::Options& options, bool aim) {
     int interpolated = 0;
     int without_bullet = 0;
     int undone = 0;
+    std::vector<int> rollbacks;
+    int limit_waits = 0;
+    int sync_waits = 0;
+    std::uint32_t desync = 0;
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         const methods::PlayerMetrics& metrics = game.metrics(player);
         const methods::ClientMetrics& client = game.client_metrics(player);
@@ -124,6 +135,16 @@ void play(const cli::Options& options, bool aim) {
         interpolated += client.opponent_interpolated;
         without_bullet += metrics.hits_without_bullet;
         undone += metrics.undone_hits;
+        append(rollbacks, client.rollbacks);
+        limit_waits += client.limit_waits;
+        sync_waits += client.sync_waits;
+        if (options.settings.method == methods::Method::kRollback) {
+            desync = std::max(desync, game.peer(player).desync_tick().value_or(0));
+        }
+    }
+    long long replayed = 0;
+    for (const int depth : rollbacks) {
+        replayed += depth;
     }
     const double tick_ms = milliseconds(1.0);
     const Summary own = summarize(own_delays, tick_ms);
@@ -131,6 +152,7 @@ void play(const cli::Options& options, bool aim) {
     const Summary correction = summarize(corrections, 1.0);
     const Summary hit = summarize(hit_gaps, 1.0);
     const Summary spawn = summarize(spawn_gaps, 1.0);
+    const Summary depth = summarize(rollbacks, 1.0);
     const Expected wanted = expected(options);
     const net::Conditions& c = options.conditions;
     const methods::Settings& settings = options.settings;
@@ -140,11 +162,12 @@ void play(const cli::Options& options, bool aim) {
     }
     std::printf("%.0f,%.0f,%d,%llu,%s,%s,%d,%d,%s,%zu,%zu,"
                 "%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,"
-                "%zu,%.1f,%.1f,%d,%d,%d,%d,%d,%zu,%.1f,%.1f,%d,%d,%.1f,%.1f\n",
+                "%zu,%.1f,%.1f,%d,%d,%d,%d,%d,%zu,%.1f,%.1f,%d,%d,%.1f,%.1f,"
+                "%d,%d,%zu,%lld,%.2f,%.0f,%d,%d,%u\n",
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0,
                 static_cast<double>(c.jitter.count()) / 1000.0, c.loss_percent,
                 static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
-                settings.method == methods::Method::kNaive ? "naive" : "prediction",
+                methods::name(settings.method),
                 settings.buffer_ticks, settings.interpolation_ticks,
                 settings.bullets == methods::BulletView::kAllPredicted ? "all" : "own",
                 own_delays.size(), unmeasured,
@@ -152,7 +175,9 @@ void play(const cli::Options& options, bool aim) {
                 wanted.opponent_ms, opponent.median, opponent.mean, opponent.p95, opponent.max,
                 missing, corrections.size(), correction.mean, correction.max, own_jumps,
                 opponent_jumps, holds, interpolated, server_hits, hit_gaps.size() + static_cast<std::size_t>(without_bullet),
-                hit.median, hit.max, without_bullet, undone, spawn.median, spawn.max);
+                hit.median, hit.max, without_bullet, undone, spawn.median, spawn.max,
+                settings.input_delay_ticks, settings.rollback_limit, rollbacks.size(), replayed,
+                depth.mean, depth.max, limit_waits, sync_waits, desync);
 }
 
 }  // namespace
@@ -186,7 +211,9 @@ int main(int argc, char** argv) {
                 "opp_expected_ms,opp_median_ms,opp_mean_ms,opp_p95_ms,opp_max_ms,missing_inputs,"
                 "corrections,correction_mean_px,correction_max_px,own_jumps,opp_jumps,"
                 "opp_holds,opp_interpolated,server_hits,hits_seen,hit_gap_median_px,hit_gap_max_px,"
-                "hits_without_bullet,undone_hits,spawn_gap_median_px,spawn_gap_max_px\n");
+                "hits_without_bullet,undone_hits,spawn_gap_median_px,spawn_gap_max_px,"
+                "delay_ticks,rollback_limit,rollbacks,replayed_ticks,rollback_mean_ticks,"
+                "rollback_max_ticks,limit_waits,sync_waits,desync_tick\n");
     if (!sweep) {
         play(*options, aim);
         return 0;

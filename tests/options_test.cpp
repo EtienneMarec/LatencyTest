@@ -35,11 +35,27 @@ TEST_CASE("options are read, and the round trip is split in two") {
     CHECK(options->settings.bullets == methods::BulletView::kOwnPredicted);
 }
 
+TEST_CASE("rollback options are read") {
+    const std::vector<const char*> arguments{"--method", "rollback", "--delay", "2",
+                                             "--limit",  "12",       "--late",  "10"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->settings.method == methods::Method::kRollback);
+    CHECK(options->settings.input_delay_ticks == 2);
+    CHECK(options->settings.rollback_limit == 12);
+    CHECK(options->settings.late_start_ticks == 10);
+    const auto defaults = cli::parse_options({});
+    CHECK(defaults->settings.input_delay_ticks == 0);
+    CHECK(defaults->settings.rollback_limit == 8);
+    CHECK(defaults->settings.late_start_ticks == 0);
+}
+
 TEST_CASE("wrong options are refused") {
     const std::vector<std::vector<const char*>> wrong{
         {"--rtt"},          {"--rtt", "abc"},  {"--rtt", "-1"}, {"--rtt", "10ms"},
         {"--rtt", "10001"}, {"--loss", "101"}, {"--loss", ""},  {"--speed", "3"},
-        {"--buffer", "61"}, {"--interp", "61"}, {"--method", "rollback"}, {"--bullets", "none"},
+        {"--buffer", "61"}, {"--interp", "61"}, {"--method", "lockstep"}, {"--bullets", "none"},
+        {"--delay", "11"},  {"--limit", "0"},  {"--limit", "31"}, {"--late", "601"},
     };
     for (const auto& arguments : wrong) {
         CAPTURE(arguments[0]);

@@ -11,6 +11,18 @@ enum class Method : std::uint8_t {
                   // opponent's keys and plays again the ticks guessed wrong.
 };
 
+[[nodiscard]] constexpr const char* name(Method method) {
+    switch (method) {
+        case Method::kNaive:
+            return "naive";
+        case Method::kPrediction:
+            return "prediction";
+        case Method::kRollback:
+            return "rollback";
+    }
+    return "?";
+}
+
 // With prediction, each screen mixes two moments: the player's own circle is
 // in the present, the opponent's in the past. Bullets can follow either.
 enum class BulletView : std::uint8_t {
