@@ -1,5 +1,4 @@
 #include <raylib.h>
-#include <rlgl.h>
 
 #include <array>
 #include <chrono>
@@ -12,6 +11,7 @@
 #include <vector>
 
 #include "app/tick_clock.hpp"
+#include "app/view.hpp"
 #include "bots/random_inputs.hpp"
 #include "cli/options.hpp"
 #include "methods/session.hpp"
@@ -20,52 +20,16 @@
 
 namespace {
 
-constexpr int kArenaWidth = sim::kArenaWidth / sim::kUnitsPerPixel;
-constexpr int kArenaHeight = sim::kArenaHeight / sim::kUnitsPerPixel;
+using namespace app;
 
-// Split screen: each player's view is the arena at two thirds of its size.
-constexpr int kViewWidth = kArenaWidth * 2 / 3;
-constexpr int kViewHeight = kArenaHeight * 2 / 3;
-constexpr int kGap = 4;
-constexpr int kStatusHeight = 110;
 constexpr int kWindowWidth = 2 * kViewWidth + kGap;
 constexpr int kWindowHeight = kViewHeight + kStatusHeight;
 
-constexpr const char* kPlayerNames[sim::kPlayerCount] = {"Blue", "Red"};
 constexpr std::uint32_t kSmokeTicks = 240;
 constexpr std::uint64_t kSmokeSeed = 2026;
 constexpr std::uint32_t kFrameTicks = 600;  // 10 seconds of video.
 
 enum class Mode { kPlay, kRecord, kReplay, kSmoke };
-
-struct Keys {
-    int up, down, left, right, fire;
-};
-
-// raylib names keys by position on a US keyboard: W A S D is Z Q S D on AZERTY.
-constexpr Keys kKeys[sim::kPlayerCount] = {
-    {KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE},
-    {KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER},
-};
-
-sim::PlayerInput read_keyboard(const Keys& keys) {
-    int buttons = 0;
-    buttons |= IsKeyDown(keys.up) ? sim::kUp : 0;
-    buttons |= IsKeyDown(keys.down) ? sim::kDown : 0;
-    buttons |= IsKeyDown(keys.left) ? sim::kLeft : 0;
-    buttons |= IsKeyDown(keys.right) ? sim::kRight : 0;
-    buttons |= IsKeyDown(keys.fire) ? sim::kFire : 0;
-    return {static_cast<std::uint8_t>(buttons)};
-}
-
-// The only place where the simulation's integers become floating point.
-float pixels(std::int32_t units) {
-    return static_cast<float>(units) / static_cast<float>(sim::kUnitsPerPixel);
-}
-
-Vector2 pixels(sim::Vec2 v) {
-    return {pixels(v.x), pixels(v.y)};
-}
 
 // One of the two halves of the window: what one player sees in one game.
 struct View {
@@ -74,54 +38,21 @@ struct View {
     const char* method;  // Shown in the title in --compare, else nullptr.
 };
 
-const char* keys_text(sim::PlayerInput keys) {
-    return TextFormat("keys: %s%s%s%s%s", (keys.buttons & sim::kUp) != 0 ? "up " : "",
-                      (keys.buttons & sim::kDown) != 0 ? "down " : "",
-                      (keys.buttons & sim::kLeft) != 0 ? "left " : "",
-                      (keys.buttons & sim::kRight) != 0 ? "right " : "",
-                      (keys.buttons & sim::kFire) != 0 ? "fire" : "");
-}
-
 // Draws what this player sees, plus hollow circles where the players really are
 // (on the server, or with rollback, with every key taken so far): the gap
 // between the two is the latency.
 void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys) {
-    constexpr Color kColors[sim::kPlayerCount] = {BLUE, RED};
     const methods::Session& game = *view.game;
     const int viewer = view.viewer;
     const sim::State& seen = game.screen(viewer);
     const sim::State& real = game.true_state();
 
-    BeginScissorMode(left, 0, kViewWidth, kViewHeight);
-    BeginMode2D({.offset = {static_cast<float>(left), 0.0F},
-                 .target = {0.0F, 0.0F},
-                 .rotation = 0.0F,
-                 .zoom = static_cast<float>(kViewWidth) / static_cast<float>(kArenaWidth)});
-    DrawRectangle(0, 0, kArenaWidth, kArenaHeight, RAYWHITE);
-    for (int i = 0; i < sim::kPlayerCount; ++i) {
-        const sim::Player& player = seen.players[i];
-        const Vector2 center = pixels(player.position);
-        const Vector2 aim = {center.x + 24.0F * static_cast<float>(player.facing.x),
-                             center.y + 24.0F * static_cast<float>(player.facing.y)};
-        DrawLineEx(center, aim, 4.0F, kColors[i]);
-        DrawCircleV(center, pixels(sim::kPlayerRadius), kColors[i]);
-        for (const sim::Bullet& bullet : seen.bullets[i]) {
-            if (bullet.active) {
-                DrawCircleV(pixels(bullet.position), pixels(sim::kBulletRadius), kColors[i]);
-            }
-        }
-        const Vector2 real_center = pixels(real.players[i].position);
-        DrawCircleLinesV(real_center, pixels(sim::kPlayerRadius), GRAY);
-    }
-    if (view.method != nullptr) {
-        DrawText(TextFormat("%s's screen, %s", kPlayerNames[viewer], view.method), 12, 10, 24,
-                 kColors[viewer]);
-    } else {
-        DrawText(TextFormat("%s's screen", kPlayerNames[viewer]), 12, 10, 24, kColors[viewer]);
-    }
-    DrawText(keys_text(keys), 12, 40, 24, GRAY);
-    DrawText(TextFormat("%d - %d", seen.players[0].score, seen.players[1].score),
-             kArenaWidth / 2 - 30, 10, 30, DARKGRAY);
+    begin_view(left);
+    draw_state(seen, &real);
+    const char* title = view.method != nullptr
+                            ? TextFormat("%s's screen, %s", kPlayerNames[viewer], view.method)
+                            : TextFormat("%s's screen", kPlayerNames[viewer]);
+    draw_header(title, viewer, keys, seen);
     // Ticks ahead of the real game (+) or behind it (-).
     const methods::Screen& screen = game.view(viewer);
     const auto from_real = [&](std::uint32_t tick) {
@@ -133,8 +64,7 @@ void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys)
     if (finished) {
         DrawText("end", kArenaWidth / 2 - 20, kArenaHeight / 2, 30, DARKGRAY);
     }
-    EndMode2D();
-    EndScissorMode();
+    end_view();
 }
 
 double milliseconds(int ticks) {
@@ -188,16 +118,6 @@ void draw(const std::array<View, 2>& views, const cli::Options& options, bool fi
                         static_cast<unsigned long long>(options.seed), settings.buffer_ticks,
                         settings.interpolation_ticks, settings.input_delay_ticks),
              10, kViewHeight + 6, 20, RAYWHITE);
-}
-
-bool save_frame(const char* path) {
-    // Must run before EndDrawing: it swaps buffers, and reading after the swap
-    // returns the previous frame.
-    rlDrawRenderBatchActive();
-    const Image frame = LoadImageFromScreen();
-    const bool ok = ExportImage(frame, path);
-    UnloadImage(frame);
-    return ok;
 }
 
 struct Arguments {
