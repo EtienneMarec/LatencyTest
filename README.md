@@ -35,7 +35,7 @@ At 150 ms round trip and 5% loss:
 | 2 | Simulated network, split screen | same seed, same fate for each of 10,000 packets, with two compilers, Debug and Release |
 | 3 | Naive version with a server | delay between a key and the screen follows the round trip: 167.9 ms on average at 150 ms and 5% loss (199 ms with the server buffer added in step 4) |
 | 4 | Prediction, reconciliation, interpolation | own keys on screen at once instead of 199 ms; opponent jumps per match down from 76 to 0, for 46 ms more delay on the opponent; [video](docs/media/compare.mp4) |
-| 5 | Rollback with desync detection | |
+| 5 | Rollback with desync detection | both machines end every match on the same state (96 matches, no desync); opponent's keys seen after 84 ms instead of 245 ms, peer to peer with the same conditions per link, at the cost of about 290 small opponent jumps per match; own keys 33 ms late (2 ticks of input delay); [video](docs/media/compare-rollback.mp4) |
 | 6 | Real UDP | |
 | 7 | Automated measurements | |
 | 8 | Showcase | |
@@ -65,22 +65,25 @@ build/msvc/src/app/Release/latency_app.exe
 
 The window shows both players' screens side by side, and for each player the
 delay between a key and the screen. Hollow circles mark where the players really
-are on the server. Network conditions and the method are options, the defaults
-being the target conditions and prediction (`--help` lists them all):
+are: on the server, or with rollback, in the game played with every key so far.
+Network conditions and the method (`naive`, `prediction` or `rollback`) are
+options, the defaults being the target conditions and prediction (`--help` lists
+them all):
 
 ```
 build/msvc/src/app/Release/latency_app.exe --rtt 300 --jitter 20 --loss 10 --seed 7
 build/msvc/src/app/Release/latency_app.exe --method naive --buffer 3
+build/msvc/src/app/Release/latency_app.exe --method rollback --delay 1
 ```
 
-Compare the methods on one screen: Blue's screen with the naive method on the
-left, with prediction on the right, same keys and same network luck. Blue plays
-with the keyboard, Red is a bot. `--frames <dir>` plays 10 seconds with bots and
-saves one image per tick, for a video:
+Compare two methods on one screen: Blue's screen with the `--left` method
+(naive by default) on the left, with `--method` on the right, same keys and same
+network seed. Blue plays with the keyboard, Red is a bot. `--frames <dir>` plays
+10 seconds with bots and saves one image per tick, for a video:
 
 ```
 build/msvc/src/app/Release/latency_app.exe --compare
-build/msvc/src/app/Release/latency_app.exe --compare --frames frames
+build/msvc/src/app/Release/latency_app.exe --compare --left prediction --frames frames --method rollback
 ```
 
 Record a match, play the same keys again, then check the recording tick by tick.
@@ -94,8 +97,8 @@ build/msvc/src/tools/Release/latency_replay_tool.exe verify match.ltrp
 ```
 
 Measure what each player sees in a bot match, as CSV: the delay between a key
-and their own screen and the opponent's, jumps, corrections, and where bullets
-are when they hit and when they appear. At the given options, or (with
+and their own screen and the opponent's, jumps, corrections, rollbacks, and where
+bullets are when they hit and when they appear. At the given options, or (with
 `--sweep`) at every round trip from 0 to 300 ms; `--aim` uses bots that walk
 towards the opponent they see and fire:
 

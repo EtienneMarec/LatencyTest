@@ -421,7 +421,7 @@ rollback --delay 2`):
 Past about 200 ms, the limit of 8 is reached and players wait: their own keys
 start to show late.
 
-- 83 tests pass in all four builds. The smoke check passes with
+- 84 tests pass in all four builds. The smoke check passes with
   `--method rollback`.
 
 **Found**
@@ -464,4 +464,20 @@ start to show late.
   An input is then lost for good only if 8 packets in a row are, about once in
   10^10 at 5% loss; the peers would then wait forever. Acknowledgements are
   left for step 6 if real losses come in bursts.
-- Default input delay: **to be chosen by the user** from the table above.
+- Default input delay: **2 ticks** (user's choice, from the table above): own
+  keys 33 ms late, opponent jumps of 16 px instead of 24, 40% fewer ticks
+  played again than with no delay. A test checks seeds 1 to 4 with the
+  defaults: same state on both peers, own keys always 2 ticks late.
+
+**Video.** [docs/media/compare-rollback.mp4](media/compare-rollback.mp4), 10 s:
+Blue's screen with prediction on the left, rollback with the defaults on the
+right, same keys and same network seed (rollback has one link instead of two,
+so its packet luck differs). Hollow circles are the true positions: with
+prediction, Blue leads them and Red trails them; with rollback, both are 2
+ticks behind them (the input delay), and Red jumps when a guess was wrong.
+Made with:
+
+```
+latency_app --compare --left prediction --frames <dir> --method rollback
+ffmpeg -framerate 60 -i <dir>/frame_%05d.png -c:v libx264 -crf 28 -pix_fmt yuv420p compare-rollback.mp4
+```
