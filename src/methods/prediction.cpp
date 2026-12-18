@@ -61,7 +61,8 @@ PredictionClient::PredictionClient(int player, const Settings& settings)
 
 void PredictionClient::update(std::uint32_t tick, sim::PlayerInput pressed,
                               std::span<const protocol::StateMessage> received) {
-    unconfirmed_.push_back({tick, pressed});
+    const sim::Vec2 seen = screen_.state.players[opponent_].position;
+    unconfirmed_.push_back({tick, pressed, seen});
     if (opponent_tick_ >= 0) {
         ++opponent_tick_;
     }
@@ -69,7 +70,7 @@ void PredictionClient::update(std::uint32_t tick, sim::PlayerInput pressed,
     // What the screen would show without news from the server.
     sim::State expected = predicted_;
     if (!sim::match_over(expected)) {
-        expected = sim::step(expected, inputs_with(pressed));
+        expected = sim::step(expected, inputs_with(pressed), aimed_at(seen));
     }
 
     if (store(received)) {
@@ -117,7 +118,7 @@ void PredictionClient::reconcile() {
         if (sim::match_over(predicted_)) {
             break;
         }
-        predicted_ = sim::step(predicted_, inputs_with(keys.input));
+        predicted_ = sim::step(predicted_, inputs_with(keys.input), aimed_at(keys.seen));
     }
 }
 
@@ -125,7 +126,17 @@ sim::Inputs PredictionClient::inputs_with(sim::PlayerInput own) const {
     sim::Inputs inputs;
     inputs[player_] = own;
     inputs[opponent_] = opponent_guess_;
+    if (settings_.rules.weapon == sim::Weapon::kHitscan) {
+        // An instant shot cannot be seen coming: only the server's word counts.
+        inputs[opponent_].buttons &= static_cast<std::uint8_t>(~sim::kFire);
+    }
     return inputs;
+}
+
+sim::HitContext PredictionClient::aimed_at(sim::Vec2 seen) const {
+    sim::HitContext context;
+    context.target[player_] = seen;
+    return context;
 }
 
 // The state the opponent is shown from: the one of opponent_tick_ if it has
@@ -162,6 +173,7 @@ void PredictionClient::compose(std::uint32_t tick, sim::PlayerInput pressed) {
     shown.tick = predicted_.tick;
     shown.players[player_] = predicted_.players[player_];
     shown.bullets[player_] = predicted_.bullets[player_];
+    shown.shots[player_] = predicted_.shots[player_];  // The opponent's: from the past.
     if (settings_.bullets == BulletView::kAllPredicted) {
         shown.bullets[opponent_] = predicted_.bullets[opponent_];
     }

@@ -18,6 +18,12 @@ namespace methods {
 // - Interpolation: the opponent is shown a few ticks in the past, from the
 //   states received, so that their movement stays smooth when a state is late
 //   or lost.
+//
+// With the instant shot, the player's own shots are played against the
+// opponent where this screen showed them when the key was pressed: the hit the
+// screen shows is the hit the player saw. If the server judges otherwise, the
+// next reconciliation corrects it. The opponent's shots are not guessed: they
+// come from the server.
 class PredictionClient final : public Client {
 public:
     PredictionClient(int player, const Settings& settings);
@@ -40,12 +46,14 @@ private:
     struct Unconfirmed {
         std::uint32_t tick;
         sim::PlayerInput input;
+        sim::Vec2 seen;  // The opponent's position on screen when pressed.
     };
 
     // Returns true if a newer state than any before arrived.
     bool store(std::span<const protocol::StateMessage> received);
     void reconcile();
     [[nodiscard]] sim::Inputs inputs_with(sim::PlayerInput own) const;
+    [[nodiscard]] sim::HitContext aimed_at(sim::Vec2 seen) const;
     [[nodiscard]] protocol::StateMessage opponent_view();
     void compose(std::uint32_t tick, sim::PlayerInput pressed);
 

@@ -227,3 +227,81 @@ TEST_CASE("with the default settings, the opponent never jumps at the target con
         }
     }
 }
+
+namespace {
+
+// An aim from one point towards another, scaled so that its longer axis is
+// sim::kMaxAim. Off by at most half a step of 1/127, under 2 px at 480 px.
+sim::PlayerInput fire_towards(sim::Vec2 from, sim::Vec2 to) {
+    const std::int64_t dx = to.x - from.x;
+    const std::int64_t dy = to.y - from.y;
+    const std::int64_t longest = std::max({std::abs(dx), std::abs(dy), std::int64_t{1}});
+    const auto scale = [longest](std::int64_t v) {
+        return static_cast<std::int8_t>((v * sim::kMaxAim + (v >= 0 ? longest : -longest) / 2) / longest);
+    };
+    return {.buttons = sim::kFire, .aim_x = scale(dx), .aim_y = scale(dy)};
+}
+
+methods::Settings hitscan_prediction(int buffer_ticks, int interpolation_ticks) {
+    methods::Settings settings = prediction(buffer_ticks, interpolation_ticks);
+    settings.rules = {.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kWalls};
+    return settings;
+}
+
+}  // namespace
+
+TEST_CASE("on a perfect network, the instant shot seen is the server's") {
+    methods::Session game(net::Conditions{}, 1, hitscan_prediction(0, 0));
+    bots::RandomInputs bots(5);
+    sim::State local = sim::initial_state(game.settings().rules);
+    int hits = 0;
+    for (int i = 0; i < 3000; ++i) {
+        sim::Inputs pressed = bots.next();
+        if (i % 7 == 0) {  // Aim at the opponent now and then.
+            const auto& players = game.screen(0).players;
+            pressed[0] = fire_towards(players[0].position, players[1].position);
+        }
+        game.tick(pressed);
+        local = sim::step(local, pressed);
+        REQUIRE(game.screen(0) == local);
+        REQUIRE(game.screen(1) == local);
+        hits += local.shots[0].hit ? 1 : 0;
+    }
+    CHECK(hits > 5);
+    CHECK(game.client_metrics(0).corrections.empty());
+}
+
+TEST_CASE("with latency, a hit on the opponent shown in the past is refused, then corrected") {
+    // Red walks up; Blue walks down, then aims at Red as Blue's screen shows
+    // them, 100 ms and more in the past. Blue's screen shows a hit, and Blue
+    // back at the start of a new round; the server, which judges against the
+    // present, sees a miss, and Blue's circle jumps back where it was.
+    methods::Settings settings = hitscan_prediction(2, 3);
+    settings.rules.arena = sim::Arena::kOpen;
+    methods::Session game(round_trip(200), 1, settings);
+    bool seen_hit = false;
+    bool server_judged = false;
+    bool server_hit = false;
+    for (int tick = 1; tick <= 120; ++tick) {  // Long after the verdict reached Blue.
+        const std::uint8_t blue = tick < 30 ? sim::kDown : 0;
+        sim::Inputs pressed{sim::PlayerInput{blue}, sim::PlayerInput{sim::kUp}};
+        if (tick == 40) {
+            const auto& shown = game.screen(0).players;
+            pressed[0] = fire_towards(shown[0].position, shown[1].position);
+        }
+        game.tick(pressed);
+        if (tick == 40) {
+            seen_hit = game.screen(0).shots[0].hit;
+        }
+        if (!server_judged && game.server_state().shots[0].fired) {
+            server_judged = true;
+            server_hit = game.server_state().shots[0].hit;
+        }
+    }
+    CHECK(seen_hit);
+    REQUIRE(server_judged);
+    CHECK_FALSE(server_hit);
+    CHECK(game.server_state().players[0].score == 0);
+    const auto& corrections = game.client_metrics(0).corrections;
+    CHECK(std::ranges::any_of(corrections, [](double px) { return px > 100.0; }));
+}
