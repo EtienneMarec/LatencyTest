@@ -117,6 +117,7 @@ private:
     std::uint32_t opponent_advantage_tick_ = 0;  // Of the message it came in.
     int opponent_advantage_ = 0;
     std::uint32_t ticks_ = 0;
+    int advantage_gap_sum_ = 0;  // Over the current sync interval.
     int waits_left_ = 0;
 
     Screen screen_;

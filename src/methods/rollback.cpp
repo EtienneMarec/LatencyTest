@@ -50,12 +50,19 @@ int RollbackPeer::advantage() const {
 std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput pressed) {
     took_keys_ = false;
     ++ticks_;
-    // Every second, compare advantages: wait half the difference, so that
-    // both end up level. Checking seldom lets the effect of a wait reach the
-    // other peer and come back before the next check.
-    if (heard_ && waits_left_ == 0 && ticks_ % kSyncInterval == 0) {
-        const int ahead = (advantage() - opponent_advantage_) / 2;
-        waits_left_ = std::max(ahead, 0);
+    // Every second, compare the advantages, averaged over that second so that
+    // jitter and losses do not count: wait half the difference, so that both
+    // end up level. Checking seldom lets the effect of a wait reach the other
+    // peer and come back before the next check.
+    if (heard_) {
+        advantage_gap_sum_ += advantage() - opponent_advantage_;
+    }
+    if (ticks_ % kSyncInterval == 0) {
+        const int ahead = advantage_gap_sum_ / static_cast<int>(kSyncInterval) / 2;
+        if (settings_.time_sync && waits_left_ == 0) {
+            waits_left_ = std::max(ahead, 0);
+        }
+        advantage_gap_sum_ = 0;
     }
     if (frame_ < sim::kMatchTicks) {
         const std::uint32_t next = frame_ + 1;

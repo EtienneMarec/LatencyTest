@@ -54,6 +54,9 @@ struct Settings {
     // Rollback: player 1 starts this many ticks after player 0. Tests how the
     // players get back in step.
     int late_start_ticks = 0;
+    // Rollback: whether a player that runs ahead of the other waits for it.
+    // Off only to measure what it changes.
+    bool time_sync = true;
 };
 
 inline constexpr int kMaxRollbackLimit = 30;
