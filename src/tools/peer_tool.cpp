@@ -163,7 +163,9 @@ int main(int argc, char** argv) {
     online::Config config = online::local_config(arguments->player);
     config.local = arguments->local.value_or(config.local);
     config.remote = arguments->remote.value_or(config.remote);
-    config.conditions = arguments->options.conditions;
+    // Added to the packets this player sends: with two values, each process
+    // takes its own, as both players do in the simulated rollback link.
+    config.conditions = arguments->options.conditions[arguments->player];
     config.seed = arguments->options.seed;
     config.settings = arguments->options.settings;
     config.settings.method = methods::Method::kRollback;

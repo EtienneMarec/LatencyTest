@@ -43,7 +43,7 @@ int deepest(const methods::Session& game) {
 }  // namespace
 
 TEST_CASE("on a perfect network, rollback is a local game") {
-    methods::Session game({}, 1, rollback(0));
+    methods::Session game(net::Conditions{}, 1, rollback(0));
     bots::RandomInputs bots(1);
     sim::State local = sim::initial_state();
     for (int i = 0; i < 600; ++i) {
@@ -66,7 +66,7 @@ TEST_CASE("on a perfect network, rollback is a local game") {
 
 TEST_CASE("the input delay plays every key that many ticks later, on both screens") {
     constexpr int kDelay = 2;
-    methods::Session game({}, 1, rollback(kDelay));
+    methods::Session game(net::Conditions{}, 1, rollback(kDelay));
     bots::RandomInputs bots(1);
     sim::State local = sim::initial_state();
     std::deque<sim::Inputs> delayed(kDelay, sim::Inputs{});
@@ -225,7 +225,7 @@ TEST_CASE("with the default settings, rollback ends on the same state at the tar
 }
 
 TEST_CASE("replaying for a benchmark leaves the present as it was") {
-    methods::Session game({}, 1, rollback(0));
+    methods::Session game(net::Conditions{}, 1, rollback(0));
     bots::RandomInputs bots(3);
     for (int i = 0; i < 200; ++i) {
         game.tick(bots.next());
@@ -273,4 +273,25 @@ TEST_CASE("timed work gives one sample per tick and machine, and changes nothing
             REQUIRE(sample.nanoseconds > 0);
         }
     }
+}
+
+TEST_CASE("with two networks, each peer's packets take their sender's latency") {
+    // Player 1's packets take 25 ms, player 2's 100 ms: player 2's keys reach
+    // player 1's screen later than the reverse.
+    const methods::PlayerConditions conditions{
+        net::Conditions{.latency = std::chrono::milliseconds(25)},
+        net::Conditions{.latency = std::chrono::milliseconds(100)}};
+    methods::Session game(conditions, 1, rollback(2));
+    bots::RandomInputs bots(4);
+    while (!sim::match_over(game.true_state())) {
+        game.tick(bots.next());
+    }
+    const auto median = [](std::vector<int> delays) {
+        REQUIRE(delays.size() > 40);
+        std::ranges::sort(delays);
+        return delays[delays.size() / 2];
+    };
+    CHECK(median(game.metrics(1).opponent_delays) == 6);  // 100 ms: 6 ticks.
+    CHECK(median(game.metrics(0).opponent_delays) == 2);  // 25 ms, under the input delay of 2.
+    CHECK(game.metrics(0).own_delays == std::vector<int>(game.metrics(0).own_delays.size(), 2));
 }

@@ -13,6 +13,16 @@ bool parse(std::string_view text, Integer max, Integer& value) {
     return error == std::errc{} && end == text.data() + text.size() && value >= 0 && value <= max;
 }
 
+// "a" or "a,b": the value of each player. Each from 0 to max.
+bool parse_pair(std::string_view text, int max, std::array<int, 2>& values) {
+    const std::size_t comma = text.find(',');
+    if (comma == std::string_view::npos) {
+        return parse(text, max, values[0]) && parse(text, max, values[1]);
+    }
+    return parse(text.substr(0, comma), max, values[0]) &&
+           parse(text.substr(comma + 1), max, values[1]);
+}
+
 }  // namespace
 
 std::optional<Options> parse_options(std::span<const char* const> arguments) {
@@ -24,20 +34,24 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
     for (std::size_t i = 0; i < arguments.size(); i += 2) {
         const std::string_view name = arguments[i];
         const std::string_view text = arguments[i + 1];
-        int milliseconds = 0;
+        std::array<int, 2> values{};
         bool ok = false;
+        const auto each = [&](int max, auto set) {
+            ok = parse_pair(text, max, values);
+            for (int player = 0; player < 2; ++player) {
+                set(options.conditions[player], values[player]);
+            }
+        };
         if (name == "--rtt") {
-            ok = parse(text, kMaxMilliseconds, milliseconds);
-            options.conditions.latency = net::Time{milliseconds * 1000 / 2};
+            each(kMaxMilliseconds, [](net::Conditions& c, int ms) { c.latency = net::Time{ms * 1000 / 2}; });
         } else if (name == "--jitter") {
-            ok = parse(text, kMaxMilliseconds, milliseconds);
-            options.conditions.jitter = net::Time{milliseconds * 1000};
+            each(kMaxMilliseconds, [](net::Conditions& c, int ms) { c.jitter = net::Time{ms * 1000}; });
         } else if (name == "--loss") {
-            ok = parse(text, 100, options.conditions.loss_percent);
+            each(100, [](net::Conditions& c, int percent) { c.loss_percent = percent; });
         } else if (name == "--duplicate") {
-            ok = parse(text, 100, options.conditions.duplicate_percent);
+            each(100, [](net::Conditions& c, int percent) { c.duplicate_percent = percent; });
         } else if (name == "--reorder") {
-            ok = parse(text, 100, options.conditions.reorder_percent);
+            each(100, [](net::Conditions& c, int percent) { c.reorder_percent = percent; });
         } else if (name == "--seed") {
             ok = parse(text, UINT64_MAX, options.seed);
         } else if (name == "--buffer") {

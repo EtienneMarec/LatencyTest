@@ -40,15 +40,22 @@ double distance_in_pixels(sim::Vec2 a, sim::Vec2 b) {
 }  // namespace
 
 Session::Session(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings)
+    : Session(PlayerConditions{conditions, conditions}, util::Random(seed), settings) {}
+
+Session::Session(const PlayerConditions& conditions, std::uint64_t seed, const Settings& settings)
     : Session(conditions, util::Random(seed), settings) {}
 
-Session::Session(const net::Conditions& conditions, util::Random seeds, const Settings& settings)
+Session::Session(const PlayerConditions& conditions, util::Random seeds, const Settings& settings)
     : settings_(settings),
       server_(settings.buffer_ticks, settings.rules),
       clients_{make_client(0, settings), make_client(1, settings)},
       peers_{make_peer(0, settings), make_peer(1, settings)},
       reference_(sim::initial_state(settings.rules)),
-      networks_{{{conditions, seeds.next()}, {conditions, seeds.next()}}} {
+      // Seeds drawn in the same order as with one network for both, so that
+      // equal conditions give the same luck.
+      networks_{{{conditions[0], settings.method == Method::kRollback ? conditions[1] : conditions[0],
+                  seeds.next()},
+                 {conditions[1], conditions[1], seeds.next()}}} {
     if (rollback()) {
         // The keys of the first ticks are empty on both machines.
         const auto first = static_cast<std::uint32_t>(

@@ -118,9 +118,11 @@ How to let a server decide a hit against a past moment without breaking a pure
 - `Session` takes one `net::Conditions` per player (the link between that
   player and the server). Command line: `--rtt 30,200` and the same for the
   other network options; a single value keeps today's meaning.
-- Rollback has no server: the two peers' link gets the sum of the two one-way
-  latencies (as if the packets went through the same middle point), jitter and
-  losses of both. The builder may refine this; the journal states it.
+- Rollback has no server: on the two peers' link, each player's conditions
+  apply to the packets that player sends, so the link's round trip is the mean
+  of the two. (Planned at first: the sum of the two one-way latencies. Refused
+  while building: with equal values it doubles the round trip of the step 7
+  rollback runs, and step7-grid.csv must not change.)
 
 ### Hit rules (src/methods, server side)
 

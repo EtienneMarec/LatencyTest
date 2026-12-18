@@ -14,6 +14,9 @@ namespace net {
 class SimulatedNetwork {
 public:
     SimulatedNetwork(const Conditions& conditions, std::uint64_t seed);
+    // Each direction with its own conditions: those of the packets machine 0
+    // sends, and those of the packets machine 1 sends.
+    SimulatedNetwork(const Conditions& from_0, const Conditions& from_1, std::uint64_t seed);
 
     // Endpoints point back into the network, so it must stay where it is.
     SimulatedNetwork(const SimulatedNetwork&) = delete;
@@ -27,7 +30,7 @@ public:
     [[nodiscard]] const Stats& stats(int sender) const { return directions_[sender].stats(); }
 
 private:
-    SimulatedNetwork(const Conditions& conditions, util::Random seeds);
+    SimulatedNetwork(const Conditions& from_0, const Conditions& from_1, util::Random seeds);
 
     class Endpoint final : public Transport {
     public:

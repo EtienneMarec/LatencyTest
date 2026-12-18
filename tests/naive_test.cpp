@@ -27,7 +27,7 @@ const methods::Settings kNoBuffer = naive(0);
 }  // namespace
 
 TEST_CASE("on a perfect network, the naive method is a local game") {
-    methods::Session game({}, 1, kNoBuffer);
+    methods::Session game(net::Conditions{}, 1, kNoBuffer);
     bots::RandomInputs bots(1);
     sim::State local = sim::initial_state();
     for (int i = 0; i < 600; ++i) {
@@ -66,6 +66,25 @@ TEST_CASE("the delay follows the round trip") {
             CHECK(std::ranges::all_of(delays, [&](int d) { return d == expected.delay_ticks; }));
         }
     }
+}
+
+TEST_CASE("each player's delay follows their own network") {
+    // Player 1 on 50 ms, player 2 on 200 ms: each one's own keys take their
+    // own round trip; the opponent's keys take one trip up the other's link
+    // and one down their own (100 ms + 25 ms, rounded to ticks each way).
+    methods::Session game(methods::PlayerConditions{round_trip(50), round_trip(200)}, 1, kNoBuffer);
+    bots::RandomInputs bots(2);
+    for (int i = 0; i < 1200; ++i) {
+        game.tick(bots.next());
+    }
+    const auto all = [](const std::vector<int>& delays, int ticks) {
+        return delays.size() > 40 &&
+               std::ranges::all_of(delays, [ticks](int d) { return d == ticks; });
+    };
+    CHECK(all(game.metrics(0).own_delays, 4));
+    CHECK(all(game.metrics(1).own_delays, 12));
+    CHECK(all(game.metrics(0).opponent_delays, 8));
+    CHECK(all(game.metrics(1).opponent_delays, 8));
 }
 
 TEST_CASE("the measured delay is when the character starts moving on screen") {

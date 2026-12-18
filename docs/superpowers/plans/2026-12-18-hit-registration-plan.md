@@ -87,9 +87,9 @@ These settle details the design left open; the design is updated to match.
 ### Task 5: one network per player
 
 - `Session` takes `std::array<net::Conditions, 2>` (the old constructor
-  passes the same conditions twice). Rollback's single peer link combines
-  them: latencies and jitters added, loss `p0 + p1 - p0 * p1 / 100`,
-  duplicates and reordering the larger of the two.
+  passes the same conditions twice). Rollback's single peer link: each
+  player's conditions apply to the packets that player sends (changed while
+  building, see the design).
 - `cli::Options`: each network option takes `a` or `a,b`; the usage text says
   so. Every tool and the window take the pair.
 - Tests: parsing `--rtt 30,200` and refusing `30,` or three values; on a

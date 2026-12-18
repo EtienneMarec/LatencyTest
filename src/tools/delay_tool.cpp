@@ -53,7 +53,7 @@ struct Expected {
 Expected expected(const cli::Options& options) {
     const methods::Settings& settings = options.settings;
     const long long one_way_ticks =
-        (options.conditions.latency.count() * sim::kTicksPerSecond + 999'999) / 1'000'000;
+        (options.conditions[0].latency.count() * sim::kTicksPerSecond + 999'999) / 1'000'000;
     const double naive = milliseconds(static_cast<double>(2 * one_way_ticks + settings.buffer_ticks));
     if (settings.method == methods::Method::kNaive) {
         return {naive, naive};
@@ -132,8 +132,8 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
                 1e-3 * static_cast<double>(times[static_cast<std::size_t>(0.99 * static_cast<double>(count - 1))]);
             char text[160];
             std::snprintf(text, sizeof(text), "%.0f,%d,%llu,%s,%s,%s,%s,%zu,%.3f,%.3f,%.3f,%.3f\n",
-                         static_cast<double>(options.conditions.latency.count()) * 2.0 / 1000.0,
-                         options.conditions.loss_percent,
+                         static_cast<double>(options.conditions[0].latency.count()) * 2.0 / 1000.0,
+                         options.conditions[0].loss_percent,
                          static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
                          methods::name(options.settings.method), kMachines[machine],
                          replayed.c_str(), count, summary.mean, summary.median, p99, summary.max);
@@ -147,7 +147,7 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
 }
 
 void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr) {
-    methods::Session game(options.conditions, options.seed, options.settings);
+    methods::Session game(options.conditions[0], options.seed, options.settings);
     if (timing != nullptr) {
         game.time_work(steady_nanoseconds);
     }
@@ -218,7 +218,7 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr)
     const Summary depth = summarize(rollbacks, 1.0);
     const Summary jump = summarize(jump_sizes, 1.0);
     const Expected wanted = expected(options);
-    const net::Conditions& c = options.conditions;
+    const net::Conditions& c = options.conditions[0];
     const methods::Settings& settings = options.settings;
     int server_hits = 0;
     for (const sim::Player& player : game.true_state().players) {
@@ -279,9 +279,10 @@ int main(int argc, char** argv) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
-    if (!ok || !options || (sweep && grid)) {
+    if (!ok || !options || (sweep && grid) || !cli::same_network(*options)) {
         std::fprintf(stderr,
                      "usage: latency_delay_tool [--sweep | --grid] [--aim] [--timing <file>] [options]\n"
+                     "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
                      "            random and aiming bots (--aim and --seed are then ignored)\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
@@ -319,8 +320,10 @@ int main(int argc, char** argv) {
                         for (std::uint64_t seed = 1; seed <= 8; ++seed) {
                             cli::Options cell = *options;
                             cell.settings.method = method;
-                            cell.conditions.loss_percent = loss;
-                            cell.conditions.latency = std::chrono::microseconds(rtt * 500);
+                            for (net::Conditions& c : cell.conditions) {
+                                c.loss_percent = loss;
+                                c.latency = std::chrono::microseconds(rtt * 500);
+                            }
                             cell.seed = seed;
                             play(cell, aiming, timing);
                         }
@@ -331,7 +334,9 @@ int main(int argc, char** argv) {
     } else if (sweep) {
         for (int rtt = 0; rtt <= 300; rtt += 25) {
             cli::Options swept = *options;
-            swept.conditions.latency = std::chrono::microseconds(rtt * 500);
+            for (net::Conditions& c : swept.conditions) {
+                c.latency = std::chrono::microseconds(rtt * 500);
+            }
             play(swept, aim, timing);
         }
     } else {

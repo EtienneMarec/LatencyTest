@@ -54,12 +54,21 @@ struct WorkSample {
 // A clock in nanoseconds, given by the caller to time the machines' work.
 using WorkClock = std::int64_t (*)();
 
+using PlayerConditions = std::array<net::Conditions, sim::kPlayerCount>;
+
 class Session {
 public:
     // The machines whose work can be timed: the two players', then the server.
     static constexpr int kServerMachine = 2;
 
+    // The same network for both players.
     Session(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings);
+    // One network per player. With a server, conditions[N] applies both ways
+    // between player N and the server. With rollback, the two peers share one
+    // link: conditions[N] applies to the packets player N sends, so its round
+    // trip is the mean of the two (equal conditions give the same link as
+    // above).
+    Session(const PlayerConditions& conditions, std::uint64_t seed, const Settings& settings);
 
     // One tick of time for everyone: clients send the keys held now, the server
     // plays a tick unless the match is over, and the clients receive what has
@@ -118,7 +127,7 @@ public:
     }
 
 private:
-    Session(const net::Conditions& conditions, util::Random seeds, const Settings& settings);
+    Session(const PlayerConditions& conditions, util::Random seeds, const Settings& settings);
 
     // Machine numbers on each player's network. With rollback, only network 0
     // is used, between the two peers: machine N is player N.

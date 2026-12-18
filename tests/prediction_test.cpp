@@ -66,7 +66,7 @@ std::vector<double> hit_gaps(const methods::Session& game) {
 }  // namespace
 
 TEST_CASE("on a perfect network, prediction is a local game") {
-    methods::Session game({}, 1, prediction(0, 0));
+    methods::Session game(net::Conditions{}, 1, prediction(0, 0));
     bots::RandomInputs bots(1);
     sim::State local = sim::initial_state();
     for (int i = 0; i < 600; ++i) {

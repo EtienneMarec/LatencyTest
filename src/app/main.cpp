@@ -108,17 +108,31 @@ void draw(const std::array<View, 2>& views, const cli::Options& options, bool fi
                             down.lost, down.sent),
                  x, kViewHeight + 82, 20, LIGHTGRAY);
     }
-    const net::Conditions& conditions = options.conditions;
     const methods::Settings& settings = options.settings;
-    DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
-                        "reordered %d%%, seed %llu, buffer %d, interp %d, delay %d",
-                        static_cast<double>(conditions.latency.count()) * 2.0 / 1000.0,
-                        static_cast<double>(conditions.jitter.count()) / 1000.0,
-                        conditions.loss_percent, conditions.duplicate_percent,
-                        conditions.reorder_percent,
-                        static_cast<unsigned long long>(options.seed), settings.buffer_ticks,
-                        settings.interpolation_ticks, settings.input_delay_ticks),
-             10, kViewHeight + 6, 20, RAYWHITE);
+    const auto round_trip = [](const net::Conditions& c) {
+        return static_cast<double>(c.latency.count()) * 2.0 / 1000.0;
+    };
+    if (cli::same_network(options)) {
+        const net::Conditions& conditions = options.conditions[0];
+        DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
+                            "reordered %d%%, seed %llu, buffer %d, interp %d, delay %d",
+                            round_trip(conditions),
+                            static_cast<double>(conditions.jitter.count()) / 1000.0,
+                            conditions.loss_percent, conditions.duplicate_percent,
+                            conditions.reorder_percent,
+                            static_cast<unsigned long long>(options.seed), settings.buffer_ticks,
+                            settings.interpolation_ticks, settings.input_delay_ticks),
+                 10, kViewHeight + 6, 20, RAYWHITE);
+    } else {
+        const auto& [blue, red] = options.conditions;
+        DrawText(TextFormat("blue: round trip %.0f ms, loss %d%%; red: round trip %.0f ms, "
+                            "loss %d%%; seed %llu, buffer %d, interp %d, delay %d",
+                            round_trip(blue), blue.loss_percent, round_trip(red),
+                            red.loss_percent, static_cast<unsigned long long>(options.seed),
+                            settings.buffer_ticks, settings.interpolation_ticks,
+                            settings.input_delay_ticks),
+                 10, kViewHeight + 6, 20, RAYWHITE);
+    }
 }
 
 struct Arguments {

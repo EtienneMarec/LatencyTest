@@ -9,8 +9,8 @@ using namespace std::chrono_literals;
 TEST_CASE("without options, the network has the target conditions") {
     const auto options = cli::parse_options({});
     REQUIRE(options.has_value());
-    CHECK(options->conditions.latency == 75ms);
-    CHECK(options->conditions.loss_percent == 5);
+    CHECK(options->conditions[0].latency == 75ms);
+    CHECK(options->conditions[0].loss_percent == 5);
     CHECK(options->settings.method == methods::Method::kPrediction);
     CHECK(options->settings.interpolation_ticks == 3);
     CHECK(options->settings.bullets == methods::BulletView::kAllPredicted);
@@ -23,16 +23,31 @@ TEST_CASE("options are read, and the round trip is split in two") {
                                              "--bullets",   "own"};
     const auto options = cli::parse_options(arguments);
     REQUIRE(options.has_value());
-    CHECK(options->conditions.latency == 50'500us);
-    CHECK(options->conditions.jitter == 3ms);
-    CHECK(options->conditions.loss_percent == 0);
-    CHECK(options->conditions.duplicate_percent == 7);
-    CHECK(options->conditions.reorder_percent == 8);
+    CHECK(options->conditions[0].latency == 50'500us);
+    CHECK(options->conditions[1].latency == 50'500us);
+    CHECK(options->conditions[0].jitter == 3ms);
+    CHECK(options->conditions[0].loss_percent == 0);
+    CHECK(options->conditions[0].duplicate_percent == 7);
+    CHECK(options->conditions[0].reorder_percent == 8);
     CHECK(options->seed == 99);
     CHECK(options->settings.buffer_ticks == 3);
     CHECK(options->settings.interpolation_ticks == 4);
     CHECK(options->settings.method == methods::Method::kNaive);
     CHECK(options->settings.bullets == methods::BulletView::kOwnPredicted);
+}
+
+TEST_CASE("each player can have its own network") {
+    const std::vector<const char*> arguments{"--rtt", "30,200", "--loss", "0,5", "--jitter", "4"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->conditions[0].latency == 15ms);
+    CHECK(options->conditions[1].latency == 100ms);
+    CHECK(options->conditions[0].loss_percent == 0);
+    CHECK(options->conditions[1].loss_percent == 5);
+    CHECK(options->conditions[0].jitter == 4ms);  // One value: both players.
+    CHECK(options->conditions[1].jitter == 4ms);
+    CHECK_FALSE(cli::same_network(*options));
+    CHECK(cli::same_network(*cli::parse_options({})));
 }
 
 TEST_CASE("rollback options are read") {
@@ -59,6 +74,8 @@ TEST_CASE("wrong options are refused") {
         {"--rtt", "10001"}, {"--loss", "101"}, {"--loss", ""},  {"--speed", "3"},
         {"--buffer", "61"}, {"--interp", "61"}, {"--method", "lockstep"}, {"--bullets", "none"},
         {"--delay", "11"},  {"--limit", "0"},  {"--limit", "31"}, {"--late", "601"}, {"--sync", "yes"},
+        {"--rtt", "30,"},   {"--rtt", ",30"},  {"--rtt", "30,200,50"}, {"--loss", "5,101"},
+        {"--rtt", "30;200"},
     };
     for (const auto& arguments : wrong) {
         CAPTURE(arguments[0]);

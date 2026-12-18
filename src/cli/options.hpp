@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -10,13 +11,16 @@
 namespace cli {
 
 struct Options {
-    net::Conditions conditions = net::kTargetConditions;
+    // One per player: conditions[N] is player N's network. Equal unless an
+    // option is given two values.
+    std::array<net::Conditions, 2> conditions{net::kTargetConditions, net::kTargetConditions};
     std::uint64_t seed = 1;
     methods::Settings settings;
 };
 
 inline constexpr const char* kUsage =
-    "options, with their default:\n"
+    "options, with their default (the five network options take one value for\n"
+    "both players, or two separated by a comma, player 1's first: --rtt 30,200):\n"
     "  --rtt 150        round trip in ms, split evenly between both directions\n"
     "  --jitter 10      each packet takes up to this many ms more or less\n"
     "  --loss 5         percentage of packets lost\n"
@@ -31,6 +35,13 @@ inline constexpr const char* kUsage =
     "  --limit 8        rollback: most ticks played with guessed keys, 1 to 30\n"
     "  --late 0         rollback: ticks player 2 starts after player 1\n"
     "  --sync on        rollback: a player ahead of the other waits for it: on, or off\n";
+
+// Whether both players have the same network.
+[[nodiscard]] inline bool same_network(const Options& options) {
+    const auto& [a, b] = options.conditions;
+    return a.latency == b.latency && a.jitter == b.jitter && a.loss_percent == b.loss_percent &&
+           a.duplicate_percent == b.duplicate_percent && a.reorder_percent == b.reorder_percent;
+}
 
 // Reads "--name value" pairs. Returns nothing if any of them is wrong.
 [[nodiscard]] std::optional<Options> parse_options(std::span<const char* const> arguments);

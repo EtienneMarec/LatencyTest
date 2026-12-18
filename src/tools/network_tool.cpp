@@ -23,8 +23,8 @@ int main(int argc, char** argv) {
     }
     const auto options =
         ok ? cli::parse_options(arguments.subspan(2)) : std::nullopt;
-    if (!options) {
-        std::fprintf(stderr, "usage: latency_network_tool <packets> [options]\n%s",
+    if (!options || !cli::same_network(*options)) {
+        std::fprintf(stderr, "usage: latency_network_tool <packets> [options, one value each]\n%s",
                      cli::kUsage);
         return 2;
     }
@@ -35,10 +35,10 @@ int main(int argc, char** argv) {
         std::vector<long long> arrivals_ms;
     };
     std::vector<Fate> fates;
-    net::SimulatedNetwork network(options->conditions, options->seed);
+    net::SimulatedNetwork network(options->conditions[0], options->seed);
     const long long last_send_ms = (count - 1) * 1000LL / sim::kTicksPerSecond;
     const long long longest_trip_ms = std::chrono::ceil<std::chrono::milliseconds>(
-        options->conditions.latency + options->conditions.jitter + net::kReorderDelay).count();
+        options->conditions[0].latency + options->conditions[0].jitter + net::kReorderDelay).count();
     for (long long ms = 0; ms <= last_send_ms + longest_trip_ms; ++ms) {
         network.advance_to(std::chrono::milliseconds(ms));
         while (static_cast<int>(fates.size()) < count &&
