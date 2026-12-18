@@ -245,7 +245,12 @@ void Session::measure_screen(int viewer) {
         const double limit = 2.0 * sim::kPlayerSpeed / sim::kUnitsPerPixel;
         const bool new_round = now.rounds[shown] > player.last_screen.rounds[shown];
         if (moved > limit && !new_round) {
-            ++(shown == viewer ? metrics.own_jumps : metrics.opponent_jumps);
+            if (shown == viewer) {
+                ++metrics.own_jumps;
+            } else {
+                ++metrics.opponent_jumps;
+                metrics.opponent_jump_sizes.push_back(moved);
+            }
         }
     }
 

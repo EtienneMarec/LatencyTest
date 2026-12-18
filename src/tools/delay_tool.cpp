@@ -107,6 +107,7 @@ void play(const cli::Options& options, bool aim) {
     std::vector<double> corrections;
     std::vector<double> hit_gaps;
     std::vector<double> spawn_gaps;
+    std::vector<double> jump_sizes;
     std::size_t unmeasured = 0;
     int missing = 0;
     int own_jumps = 0;
@@ -127,6 +128,7 @@ void play(const cli::Options& options, bool aim) {
         append(corrections, client.corrections);
         append(hit_gaps, metrics.hit_gaps);
         append(spawn_gaps, metrics.spawn_gaps);
+        append(jump_sizes, metrics.opponent_jump_sizes);
         unmeasured += game.unmeasured_own(player) + game.unmeasured_opponent(player);
         missing += game.server_metrics(player).missing_inputs;
         own_jumps += metrics.own_jumps;
@@ -153,6 +155,7 @@ void play(const cli::Options& options, bool aim) {
     const Summary hit = summarize(hit_gaps, 1.0);
     const Summary spawn = summarize(spawn_gaps, 1.0);
     const Summary depth = summarize(rollbacks, 1.0);
+    const Summary jump = summarize(jump_sizes, 1.0);
     const Expected wanted = expected(options);
     const net::Conditions& c = options.conditions;
     const methods::Settings& settings = options.settings;
@@ -163,7 +166,7 @@ void play(const cli::Options& options, bool aim) {
     std::printf("%.0f,%.0f,%d,%llu,%s,%s,%d,%d,%s,%zu,%zu,"
                 "%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,"
                 "%zu,%.1f,%.1f,%d,%d,%d,%d,%d,%zu,%.1f,%.1f,%d,%d,%.1f,%.1f,"
-                "%d,%d,%zu,%lld,%.2f,%.0f,%d,%d,%u\n",
+                "%d,%d,%zu,%lld,%.2f,%.0f,%d,%d,%u,%.1f,%.1f,%.1f\n",
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0,
                 static_cast<double>(c.jitter.count()) / 1000.0, c.loss_percent,
                 static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
@@ -177,7 +180,8 @@ void play(const cli::Options& options, bool aim) {
                 opponent_jumps, holds, interpolated, server_hits, hit_gaps.size() + static_cast<std::size_t>(without_bullet),
                 hit.median, hit.max, without_bullet, undone, spawn.median, spawn.max,
                 settings.input_delay_ticks, settings.rollback_limit, rollbacks.size(), replayed,
-                depth.mean, depth.max, limit_waits, sync_waits, desync);
+                depth.mean, depth.max, limit_waits, sync_waits, desync, jump.median, jump.mean,
+                jump.max);
 }
 
 }  // namespace
@@ -213,7 +217,8 @@ int main(int argc, char** argv) {
                 "opp_holds,opp_interpolated,server_hits,hits_seen,hit_gap_median_px,hit_gap_max_px,"
                 "hits_without_bullet,undone_hits,spawn_gap_median_px,spawn_gap_max_px,"
                 "delay_ticks,rollback_limit,rollbacks,replayed_ticks,rollback_mean_ticks,"
-                "rollback_max_ticks,limit_waits,sync_waits,desync_tick\n");
+                "rollback_max_ticks,limit_waits,sync_waits,desync_tick,opp_jump_median_px,"
+                "opp_jump_mean_px,opp_jump_max_px\n");
     if (!sweep) {
         play(*options, aim);
         return 0;

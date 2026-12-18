@@ -27,6 +27,8 @@ struct PlayerMetrics {
     // its speed in one tick, a new round aside.
     int own_jumps = 0;
     int opponent_jumps = 0;
+    // How far the opponent's circle moved in each of their jumps, in pixels.
+    std::vector<double> opponent_jump_sizes;
     // When this player was hit, as their screen shows it: the distance from
     // their circle to the nearest opponent bullet on the tick before, in
     // pixels. Hits with no opponent bullet on screen are only counted.
