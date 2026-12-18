@@ -1,7 +1,12 @@
 // Plays a whole match between bots and prints, as CSV, what each player sees:
 // the delay between a key and their own screen and the opponent's, and how
 // much the screen jumps or is corrected. With --sweep, plays one match per
-// round trip from 0 to 300 ms, the other options staying as given.
+// round trip from 0 to 300 ms, the other options staying as given. With
+// --grid, plays every method at round trips of 0, 50, 100, 150 and 250 ms and
+// losses of 0, 1, 5 and 10%, with seeds 1 to 8 and both kinds of bots.
+//
+// --timing <file> also writes how long each machine worked per tick, as CSV.
+// Those times change from one run to the next; the main CSV does not.
 //
 // By default the bots press random keys, the same at the same times in every
 // match: only the network and the method change. With --aim, they walk
@@ -11,7 +16,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
+#include <map>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -88,8 +96,61 @@ void append(std::vector<T>& to, const std::vector<T>& from) {
     to.insert(to.end(), from.begin(), from.end());
 }
 
-void play(const cli::Options& options, bool aim) {
+std::int64_t steady_nanoseconds() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+constexpr const char* kTimingHeader =
+    "rtt_ms,loss_percent,seed,bots,method,machine,replayed_ticks,ticks,mean_us,median_us,"
+    "p99_us,max_us\n";
+
+// One line per machine for all its ticks ("all"), then for a rollback peer, one
+// per number of ticks played again within a tick.
+void write_timing(std::ostream& out, const cli::Options& options, bool aim,
+                  const methods::Session& game) {
+    constexpr const char* kMachines[] = {"blue", "red", "server"};
+    for (int machine = 0; machine <= methods::Session::kServerMachine; ++machine) {
+        const std::vector<methods::WorkSample>& samples = game.work(machine);
+        if (samples.empty()) {
+            continue;
+        }
+        std::map<int, std::vector<std::int64_t>> by_replayed;
+        std::vector<std::int64_t> all;
+        for (const methods::WorkSample& sample : samples) {
+            all.push_back(sample.nanoseconds);
+            if (options.settings.method == methods::Method::kRollback) {
+                by_replayed[sample.replayed_ticks].push_back(sample.nanoseconds);
+            }
+        }
+        const auto line = [&](const std::string& replayed, std::vector<std::int64_t>& times) {
+            const std::size_t count = times.size();
+            const Summary summary = summarize(times, 1e-3);
+            std::ranges::sort(times);
+            const double p99 =
+                1e-3 * static_cast<double>(times[static_cast<std::size_t>(0.99 * static_cast<double>(count - 1))]);
+            char text[160];
+            std::snprintf(text, sizeof(text), "%.0f,%d,%llu,%s,%s,%s,%s,%zu,%.3f,%.3f,%.3f,%.3f\n",
+                         static_cast<double>(options.conditions.latency.count()) * 2.0 / 1000.0,
+                         options.conditions.loss_percent,
+                         static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
+                         methods::name(options.settings.method), kMachines[machine],
+                         replayed.c_str(), count, summary.mean, summary.median, p99, summary.max);
+            out << text;
+        };
+        line("all", all);
+        for (auto& [replayed, times] : by_replayed) {
+            line(std::to_string(replayed), times);
+        }
+    }
+}
+
+void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr) {
     methods::Session game(options.conditions, options.seed, options.settings);
+    if (timing != nullptr) {
+        game.time_work(steady_nanoseconds);
+    }
     bots::RandomInputs random_bots(kBotSeed);
     bots::Aimer aimers(kBotSeed);
     sim::Inputs pressed{};
@@ -182,6 +243,9 @@ void play(const cli::Options& options, bool aim) {
                 settings.input_delay_ticks, settings.rollback_limit, rollbacks.size(), replayed,
                 depth.mean, depth.max, limit_waits, sync_waits, desync, jump.median, jump.mean,
                 jump.max);
+    if (timing != nullptr) {
+        write_timing(*timing, options, aim, game);
+    }
 }
 
 }  // namespace
@@ -190,23 +254,46 @@ int main(int argc, char** argv) {
     std::span<const char* const> arguments(argv, static_cast<std::size_t>(argc));
     arguments = arguments.subspan(1);
     bool sweep = false;
+    bool grid = false;
     bool aim = false;
+    const char* timing_path = nullptr;
+    bool ok = true;
     while (!arguments.empty()) {
         const std::string_view flag = arguments[0];
         if (flag == "--sweep") {
             sweep = true;
+        } else if (flag == "--grid") {
+            grid = true;
         } else if (flag == "--aim") {
             aim = true;
+        } else if (flag == "--timing") {
+            if (arguments.size() < 2) {
+                ok = false;
+                break;
+            }
+            timing_path = arguments[1];
+            arguments = arguments.subspan(1);
         } else {
             break;
         }
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
-    if (!options) {
-        std::fprintf(stderr, "usage: latency_delay_tool [--sweep] [--aim] [options]\n%s",
+    if (!ok || !options || (sweep && grid)) {
+        std::fprintf(stderr,
+                     "usage: latency_delay_tool [--sweep | --grid] [--aim] [--timing <file>] [options]\n"
+                     "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
+                     "            random and aiming bots (--aim and --seed are then ignored)\n"
+                     "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
+    }
+    std::ofstream timing_file;
+    std::ostream* timing = nullptr;
+    if (timing_path != nullptr) {
+        timing_file.open(timing_path);
+        timing = &timing_file;
+        timing_file << kTimingHeader;
     }
 
     std::printf("rtt_ms,jitter_ms,loss_percent,seed,bots,method,buffer_ticks,interp_ticks,bullets,"
@@ -219,14 +306,40 @@ int main(int argc, char** argv) {
                 "delay_ticks,rollback_limit,rollbacks,replayed_ticks,rollback_mean_ticks,"
                 "rollback_max_ticks,limit_waits,sync_waits,desync_tick,opp_jump_median_px,"
                 "opp_jump_mean_px,opp_jump_max_px\n");
-    if (!sweep) {
-        play(*options, aim);
-        return 0;
+    if (grid) {
+        constexpr methods::Method kMethods[] = {methods::Method::kNaive,
+                                                methods::Method::kPrediction,
+                                                methods::Method::kRollback};
+        constexpr int kRoundTrips[] = {0, 50, 100, 150, 250};
+        constexpr int kLosses[] = {0, 1, 5, 10};
+        for (const methods::Method method : kMethods) {
+            for (const int loss : kLosses) {
+                for (const int rtt : kRoundTrips) {
+                    for (const bool aiming : {false, true}) {
+                        for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                            cli::Options cell = *options;
+                            cell.settings.method = method;
+                            cell.conditions.loss_percent = loss;
+                            cell.conditions.latency = std::chrono::microseconds(rtt * 500);
+                            cell.seed = seed;
+                            play(cell, aiming, timing);
+                        }
+                    }
+                }
+            }
+        }
+    } else if (sweep) {
+        for (int rtt = 0; rtt <= 300; rtt += 25) {
+            cli::Options swept = *options;
+            swept.conditions.latency = std::chrono::microseconds(rtt * 500);
+            play(swept, aim, timing);
+        }
+    } else {
+        play(*options, aim, timing);
     }
-    for (int rtt = 0; rtt <= 300; rtt += 25) {
-        cli::Options swept = *options;
-        swept.conditions.latency = std::chrono::microseconds(rtt * 500);
-        play(swept, aim);
+    if (timing != nullptr && !timing_file.flush()) {
+        std::fprintf(stderr, "cannot write %s\n", timing_path);
+        return 1;
     }
     return 0;
 }
