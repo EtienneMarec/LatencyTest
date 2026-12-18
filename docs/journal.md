@@ -606,3 +606,91 @@ powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1 -Out docs/data/st
 latency_app --udp --player 0 --bot --end-image a.png   (and --player 1, at the same time)
 ffmpeg -i a.png -i b.png -filter_complex "[0][1]hstack" udp-windows.png
 ```
+
+## 2026-12-18: step 7, measurements
+
+**What was built.**
+- `latency_delay_tool --grid`: every method at round trips of 0, 50, 100, 150
+  and 250 ms and losses of 0, 1, 5 and 10%, seeds 1 to 8, random and aiming
+  bots: 960 matches on the simulated network, in about 17 s. Jitter (10 ms),
+  duplicates (1%) and reordering (1%) stay at the target values everywhere
+  (user's choice: the values are round trips, as everywhere in the project).
+- `Session::time_work(clock)`: times each machine's own work at every tick:
+  a client's sending, receiving and screen; the server's tick; a peer's two
+  halves of a tick. The session reads no clock unless one is given, so the
+  measures and the tests stay deterministic; a test checks that a timed and an
+  untimed session give the same screens. `--timing <file>` writes the times to
+  their own CSV (user's choice), since they change from run to run.
+- `latency_bench`: the cost of a rollback by depth, from 1 to 16 ticks. Two
+  peers play a whole match on a perfect network; at every tick, Blue goes back
+  N ticks and plays them again, 20 times per depth, through
+  `RollbackPeer::replay_for_benchmark`, the same code as a real rollback. The
+  Windows clock counts in steps of 100 ns, so single calls cannot be timed.
+- `python scripts/measure.py`: builds in Release, runs both tools, and draws
+  four charts in `docs/media/`. `--plots-only` redraws from the CSV files.
+
+**Proof.** The command was run twice: `docs/data/step7-grid.csv` came out the
+same, byte for byte (SHA-256 starting 5a2618c4656203ec); 960 matches, no
+desync. Times differ between runs, as expected: a rollback of 8 ticks measured
+380, 381, and in a first trial 426 ns.
+
+**At the target conditions** (150 ms, 5% loss, random bots, mean of 8 seeds,
+both players): the same numbers as at steps 4 and 5.
+
+| Method | Own keys | Opponent's keys | Opponent jumps | Corrections or rollbacks | Work per tick, mean / p99 |
+|---|---|---|---|---|---|
+| Naive | 199 ms | 199 ms | 76.5 | 0 | 0.85 / 1.6 µs |
+| Prediction | 0 ms | 245 ms | 0 | 4.2 | 1.56 / 2.9 µs |
+| Rollback | 33 ms | 84 ms | 294 | 361 | 1.32 / 2.7 µs |
+
+Work per tick is the mean over all the grid's random-bot matches, of one
+player's machine; the server works 1.8 µs per tick on average.
+
+**What the charts say.**
+- [Delay](media/step7-delay.png): loss hardly changes any delay, up to 10%:
+  each packet carries the last 8 inputs, so one loss costs nothing, and
+  prediction and naive show the newest state that arrived. Naive and
+  prediction's opponent grow with the full round trip; rollback's opponent with
+  one way only (one link instead of two), and not below the 2 ticks of input
+  delay. At 250 ms, rollback's own keys come 1 to 2 ms later: the peers wait
+  for the limit, 91 times per match at 5% loss.
+- [Jumps](media/step7-jumps.png): rollbacks reach 361 per match from 100 ms
+  on: past 2 ticks of one way, every key change of the opponent is guessed
+  wrong once. Jumps follow more slowly, 0 at 0 ms, about 175 at 100 ms, then
+  about 300: a jump is a move of more than twice a player's speed in one
+  frame, and a short rollback can stay under it (from the rule, not measured
+  separately). Prediction
+  has none: the opponent is shown in the past, between two known states.
+  Naive's grow with the loss (14 to 143 at 0 ms), each lost state being
+  skipped.
+- [Work](media/step7-compute.png): at most a few µs per tick for every method,
+  against a tick of 16,667 µs: computing is not what limits any of them here.
+  The lines cross and wobble from run to run; they are noise at this scale. The
+  largest single ticks reached 2.9 to 8.7 ms, most likely the system pausing
+  the process (not checked); the 99th percentile stays under 5 µs.
+- [Rollback cost](media/step7-rollback-cost.png): a straight line, about
+  48 ns per tick played again, plus 5 ns (least squares over 1 to 16 ticks).
+  8 ticks: 380 ns. A normal tick of
+  a peer costs more (708 ns): it builds and reads messages, hashes the
+  confirmed state and composes the screen. The replays run 20 times in a row,
+  with the state in the cache; a real rollback can cost more.
+
+**Not explained**
+- *Naive's jumps at 0% loss go up and down with the round trip:* 14 at 0 ms,
+  35 at 50, 13 at 100, 35 at 150, 36 at 250. The high ones are the round trips
+  whose one way (25, 75, 125 ms) ends in the middle of a tick, which suggests
+  how jitter moves arrivals across tick boundaries; I have not checked it, and
+  a first reasoning gave the opposite. It does not change any conclusion: with
+  loss, the losses' jumps dominate.
+
+**Decisions**
+- The grid runs on the simulated network, not UDP: it is reproducible, and
+  step 6 showed rollback behaves the same over UDP.
+- The charts use the random bots; the aiming bots' matches are in the CSV.
+- Times are of one Release build on one PC; the README says so.
+
+Made with:
+
+```
+python scripts/measure.py
+```

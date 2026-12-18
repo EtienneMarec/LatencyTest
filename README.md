@@ -37,7 +37,7 @@ At 150 ms round trip and 5% loss:
 | 4 | Prediction, reconciliation, interpolation | own keys on screen at once instead of 199 ms; opponent jumps per match down from 76 to 0, for 46 ms more delay on the opponent; [video](docs/media/compare.mp4) |
 | 5 | Rollback with desync detection | both machines end every match on the same state (96 matches, no desync); opponent's keys seen after 84 ms instead of 245 ms, peer to peer with the same conditions per link, at the cost of about 290 opponent jumps per match with random bots (median 16 px); own keys 33 ms late (2 ticks of input delay); [video](docs/media/compare-rollback.mp4) |
 | 6 | Real UDP | two processes over UDP on one PC, target conditions added: same hash for every one of the 3600 ticks in 6 matches out of 6, including with one clock running 1% fast; [script](scripts/udp_proof.ps1), [windows](docs/media/udp-windows.png) |
-| 7 | Automated measurements | |
+| 7 | Automated measurements | `python scripts/measure.py` remakes the 960 matches of the grid (3 methods, 5 round trips, 4 losses, 8 seeds, 2 kinds of bots) byte for byte, and the charts: [delay](docs/media/step7-delay.png), [jumps](docs/media/step7-jumps.png), [work per tick](docs/media/step7-compute.png), [rollback cost](docs/media/step7-rollback-cost.png) (8 ticks: about 0.4 µs) |
 | 8 | Showcase | |
 
 ## Rules
@@ -105,6 +105,15 @@ towards the opponent they see and fire:
 ```
 build/msvc/src/tools/Release/latency_delay_tool.exe --sweep
 build/msvc/src/tools/Release/latency_delay_tool.exe --aim --method prediction --bullets all
+```
+
+Remake every measure and chart of step 7 (builds in Release first, about 30 s;
+needs Python with matplotlib). `latency_bench` alone prints the cost of a
+rollback by depth:
+
+```
+python scripts/measure.py
+build/msvc/src/tools/Release/latency_bench.exe
 ```
 
 Play rollback over real UDP, one process per player. On one machine, player N
