@@ -35,7 +35,7 @@ At 150 ms round trip and 5% loss:
 | 2 | Simulated network, split screen | same seed, same fate for each of 10,000 packets, with two compilers, Debug and Release |
 | 3 | Naive version with a server | delay between a key and the screen follows the round trip: 167.9 ms on average at 150 ms and 5% loss (199 ms with the server buffer added in step 4) |
 | 4 | Prediction, reconciliation, interpolation | own keys on screen at once instead of 199 ms; opponent jumps per match down from 76 to 0, for 46 ms more delay on the opponent; [video](docs/media/compare.mp4) |
-| 5 | Rollback with desync detection | both machines end every match on the same state (96 matches, no desync); opponent's keys seen after 84 ms instead of 245 ms, peer to peer with the same conditions per link, at the cost of about 290 small opponent jumps per match; own keys 33 ms late (2 ticks of input delay); [video](docs/media/compare-rollback.mp4) |
+| 5 | Rollback with desync detection | both machines end every match on the same state (96 matches, no desync); opponent's keys seen after 84 ms instead of 245 ms, peer to peer with the same conditions per link, at the cost of about 290 opponent jumps per match with random bots (median 16 px); own keys 33 ms late (2 ticks of input delay); [video](docs/media/compare-rollback.mp4) |
 | 6 | Real UDP | |
 | 7 | Automated measurements | |
 | 8 | Showcase | |
