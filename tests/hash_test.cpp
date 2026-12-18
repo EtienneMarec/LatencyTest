@@ -38,6 +38,12 @@ TEST_CASE("every field changes the hash") {
             add([p, b](State& s) { ++s.bullets[p][b].velocity.y; });
             add([p, b](State& s) { s.bullets[p][b].active = true; });
         }
+        add([p](State& s) { s.shots[p].fired = true; });
+        add([p](State& s) { ++s.shots[p].from.x; });
+        add([p](State& s) { ++s.shots[p].from.y; });
+        add([p](State& s) { ++s.shots[p].aim.x; });
+        add([p](State& s) { ++s.shots[p].aim.y; });
+        add([p](State& s) { s.shots[p].hit = true; });
     }
 
     CHECK(hashes.size() == variants);

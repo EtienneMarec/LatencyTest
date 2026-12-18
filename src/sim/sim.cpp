@@ -109,11 +109,25 @@ void move_bullets(Bullets& bullets, Arena arena) {
     }
 }
 
-void fire(Player& player, PlayerInput input, Bullets& bullets) {
+// The direction of an instant shot: the input's aim, or the facing if the
+// aim is (0, 0).
+Vec2 aim_of(const Player& player, PlayerInput input) {
+    if (input.aim_x == 0 && input.aim_y == 0) {
+        return {player.facing.x * kMaxAim, player.facing.y * kMaxAim};
+    }
+    return {input.aim_x, input.aim_y};
+}
+
+void fire(Player& player, PlayerInput input, Weapon weapon, Bullets& bullets, Shot& shot) {
     if (player.cooldown > 0) {
         --player.cooldown;
     }
     if ((input.buttons & kFire) == 0 || player.cooldown > 0) {
+        return;
+    }
+    if (weapon == Weapon::kHitscan) {
+        shot = {.fired = true, .from = player.position, .aim = aim_of(player, input), .hit = false};
+        player.cooldown = kFireCooldownTicks;
         return;
     }
     const auto slot = std::ranges::find(bullets, false, &Bullet::active);
@@ -138,6 +152,37 @@ bool any_hit(const Bullets& bullets, const Player& target) {
     return std::ranges::any_of(bullets, [&target](const Bullet& bullet) {
         return bullet.active && touches(bullet, target);
     });
+}
+
+// The sign of the cross product (b - a) x (c - a): which side of the line ab
+// the point c is on. Coordinates are below 2^19 units, so each product is
+// below 2^39: no overflow in 64 bits.
+int orientation(Vec2 a, Vec2 b, Vec2 c) {
+    const std::int64_t cross = std::int64_t{b.x - a.x} * (c.y - a.y) -
+                               std::int64_t{b.y - a.y} * (c.x - a.x);
+    return (cross > 0) - (cross < 0);
+}
+
+// Whether c, known to be on the line ab, is within the segment's box.
+bool within(Vec2 a, Vec2 b, Vec2 c) {
+    return std::min(a.x, b.x) <= c.x && c.x <= std::max(a.x, b.x) && std::min(a.y, b.y) <= c.y &&
+           c.y <= std::max(a.y, b.y);
+}
+
+bool segments_cross(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
+    const int o1 = orientation(a, b, c);
+    const int o2 = orientation(a, b, d);
+    const int o3 = orientation(c, d, a);
+    const int o4 = orientation(c, d, b);
+    if (o1 != o2 && o3 != o4) {
+        return true;
+    }
+    return (o1 == 0 && within(a, b, c)) || (o2 == 0 && within(a, b, d)) ||
+           (o3 == 0 && within(c, d, a)) || (o4 == 0 && within(c, d, b));
+}
+
+bool inside(Vec2 p, const Rect& wall) {
+    return wall.left <= p.x && p.x <= wall.right && wall.top <= p.y && p.y <= wall.bottom;
 }
 
 // FNV-1a, 64 bits: simple, fast enough, and sensitive to every byte.
@@ -210,9 +255,64 @@ State start_round(Rules rules, std::uint16_t round) {
 
 State initial_state(Rules rules) { return start_round(rules, 0); }
 
-State step(const State& state, const Inputs& inputs) {
+bool clear_line(Vec2 a, Vec2 b, Arena arena) {
+    for (const Rect& wall : walls(arena)) {
+        const Vec2 corners[] = {{wall.left, wall.top},
+                                {wall.right, wall.top},
+                                {wall.right, wall.bottom},
+                                {wall.left, wall.bottom}};
+        if (inside(a, wall) || inside(b, wall)) {
+            return false;
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (segments_cross(a, b, corners[i], corners[(i + 1) % 4])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool ray_hits(Vec2 from, Vec2 aim, Vec2 target, Arena arena) {
+    // Bounds, so that nothing overflows 64 bits: positions are within the
+    // arena, below 2^18 units on each axis, so |d| < 2^18 per axis; the aim is
+    // at most 127 < 2^7 per axis.
+    //   along = d . aim                < 2 * 2^18 * 2^7 = 2^26
+    //   cross = d x aim                < 2^26, and cross^2 < 2^52
+    //   kPlayerRadius^2 * |aim|^2      < 2^24 * 2^15 = 2^39
+    //   along * aim (closest point)    < 2^26 * 2^7 = 2^33
+    const std::int64_t dx = target.x - from.x;
+    const std::int64_t dy = target.y - from.y;
+    const std::int64_t length2 = std::int64_t{aim.x} * aim.x + std::int64_t{aim.y} * aim.y;
+    const std::int64_t along = dx * aim.x + dy * aim.y;
+    const std::int64_t radius2 = std::int64_t{kPlayerRadius} * kPlayerRadius;
+    Vec2 closest = from;
+    if (along <= 0) {
+        // The target is behind the shooter, or beside: only a target touching
+        // the shooter is hit.
+        if (dx * dx + dy * dy > radius2) {
+            return false;
+        }
+    } else {
+        // Distance from the ray, times |aim|, compared squared.
+        const std::int64_t cross = dx * aim.y - dy * aim.x;
+        if (cross * cross > radius2 * length2) {
+            return false;
+        }
+        // The point of the ray closest to the target, rounded towards the
+        // shooter: from + aim * along / |aim|^2.
+        closest = {static_cast<std::int32_t>(from.x + aim.x * along / length2),
+                   static_cast<std::int32_t>(from.y + aim.y * along / length2)};
+    }
+    return clear_line(from, closest, arena);
+}
+
+State step(const State& state, const Inputs& inputs) { return step(state, inputs, HitContext{}); }
+
+State step(const State& state, const Inputs& inputs, const HitContext& context) {
     State next = state;
     ++next.tick;
+    next.shots = {};
 
     // Every phase runs for both players before the next one starts, so that the
     // processing order gives neither of them an advantage.
@@ -223,14 +323,22 @@ State step(const State& state, const Inputs& inputs) {
         move_bullets(bullets, next.rules.arena);
     }
     for (int i = 0; i < kPlayerCount; ++i) {
-        fire(next.players[i], inputs[i], next.bullets[i]);
+        fire(next.players[i], inputs[i], next.rules.weapon, next.bullets[i], next.shots[i]);
+    }
+    for (int i = 0; i < kPlayerCount; ++i) {
+        Shot& shot = next.shots[i];
+        if (shot.fired) {
+            const Vec2 target = context.target[i].value_or(next.players[1 - i].position);
+            shot.hit = ray_hits(shot.from, shot.aim, target, next.rules.arena);
+        }
     }
 
-    const bool first_hits = any_hit(next.bullets[0], next.players[1]);
-    const bool second_hits = any_hit(next.bullets[1], next.players[0]);
+    const bool first_hits = any_hit(next.bullets[0], next.players[1]) || next.shots[0].hit;
+    const bool second_hits = any_hit(next.bullets[1], next.players[0]) || next.shots[1].hit;
     if (first_hits || second_hits) {
         State round = start_round(next.rules, static_cast<std::uint16_t>(next.round + 1));
         round.tick = next.tick;
+        round.shots = next.shots;  // Still drawn on the first tick of the new round.
         round.players[0].score =
             static_cast<std::uint16_t>(next.players[0].score + (first_hits ? 1 : 0));
         round.players[1].score =
@@ -247,7 +355,7 @@ std::uint64_t hash_state(const State& state) {
     // The bindings list every field on purpose. Adding one to a struct breaks
     // the build here, so no field can be forgotten.
     Fnv1a hash;
-    const auto& [rules, tick, round, players, all_bullets] = state;
+    const auto& [rules, tick, round, players, all_bullets, shots] = state;
     const auto& [weapon, arena] = rules;
     hash.add(static_cast<std::uint32_t>(weapon));
     hash.add(static_cast<std::uint32_t>(arena));
@@ -267,6 +375,13 @@ std::uint64_t hash_state(const State& state) {
             hash.add(velocity);
             hash.add(active ? 1U : 0U);
         }
+    }
+    for (const Shot& shot : shots) {
+        const auto& [fired, from, aim, hit] = shot;
+        hash.add(fired ? 1U : 0U);
+        hash.add(from);
+        hash.add(aim);
+        hash.add(hit ? 1U : 0U);
     }
     return hash.value();
 }

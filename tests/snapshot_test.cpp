@@ -18,8 +18,23 @@ TEST_CASE("a state survives a trip through bytes, for a whole game") {
         state = sim::step(state, bots.next());
     }
     // Well under the ~1200 bytes that fit in one internet packet.
-    CHECK(largest > 36);
-    CHECK(largest <= 292);
+    CHECK(largest > 38);
+    CHECK(largest <= 314);
+}
+
+TEST_CASE("instant shots travel with the state, for a whole game among walls") {
+    bots::RandomInputs bots(7);
+    sim::State state = sim::initial_state({sim::Weapon::kHitscan, sim::Arena::kWalls});
+    int shots = 0;
+    for (int i = 0; i < 3600; ++i) {
+        REQUIRE(protocol::decode(protocol::encode(state)) == state);
+        sim::Inputs inputs = bots.next();
+        inputs[0].aim_x = static_cast<std::int8_t>(i % 255 - 127);
+        inputs[1].aim_y = static_cast<std::int8_t>(127 - i % 255);
+        state = sim::step(state, inputs);
+        shots += state.shots[0].fired ? 1 : 0;
+    }
+    CHECK(shots > 20);
 }
 
 TEST_CASE("the rules travel with the state") {

@@ -22,7 +22,8 @@ sim::Vec2 read_vec2(util::ByteReader& in) {
 
 // Layout: u8 weapon, u8 arena, u32 tick, u16 round, then for each player:
 // position, facing (2 bytes), cooldown, score, one bit per bullet slot in use,
-// and those bullets. 36 to 292 bytes.
+// those bullets, a shot byte (bit 0 fired, bit 1 hit) and, if fired, its
+// origin and aim (i8 per axis). 38 to 314 bytes.
 std::vector<std::uint8_t> encode(const sim::State& state) {
     static_assert(sim::kMaxBulletsPerPlayer <= 8, "the slots must fit in one byte");
 
@@ -50,6 +51,14 @@ std::vector<std::uint8_t> encode(const sim::State& state) {
                 write(out, bullet.position);
                 write(out, bullet.velocity);
             }
+        }
+
+        const sim::Shot& shot = state.shots[i];
+        out.u8(static_cast<std::uint8_t>((shot.fired ? 1U : 0U) | (shot.hit ? 2U : 0U)));
+        if (shot.fired) {
+            write(out, shot.from);
+            out.u8(static_cast<std::uint8_t>(shot.aim.x));
+            out.u8(static_cast<std::uint8_t>(shot.aim.y));
         }
     }
     return out.bytes();
@@ -85,6 +94,19 @@ std::optional<sim::State> decode(std::span<const std::uint8_t> bytes) {
                 bullet.velocity = read_vec2(in);
                 bullet.active = true;
             }
+        }
+
+        const unsigned flags = in.u8();
+        if (flags > 3U || flags == 2U) {  // A hit needs a shot.
+            return std::nullopt;
+        }
+        if ((flags & 1U) != 0) {
+            sim::Shot& shot = state.shots[i];
+            shot.fired = true;
+            shot.hit = (flags & 2U) != 0;
+            shot.from = read_vec2(in);
+            shot.aim.x = static_cast<std::int8_t>(in.u8());
+            shot.aim.y = static_cast<std::int8_t>(in.u8());
         }
     }
     if (!in.complete()) {

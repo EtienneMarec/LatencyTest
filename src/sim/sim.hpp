@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -118,6 +119,18 @@ struct Bullet {
 
 using Bullets = std::array<Bullet, kMaxBulletsPerPlayer>;
 
+// An instant shot fired during the last tick, kept for one tick so that
+// screens can draw it and measures can read it. Always Shot{} with slow
+// bullets, and when the player did not fire.
+struct Shot {
+    bool fired = false;
+    Vec2 from;  // The shooter's position.
+    Vec2 aim;   // Each axis from -kMaxAim to kMaxAim, never (0, 0) when fired.
+    bool hit = false;
+
+    bool operator==(const Shot&) const = default;
+};
+
 // Everything the game needs to compute the next tick, and nothing else.
 // When adding a field, hash_state() stops compiling until it is hashed too.
 struct State {
@@ -126,6 +139,7 @@ struct State {
     std::uint16_t round = 0;  // Rounds finished so far: each hit, or trade, ends one.
     std::array<Player, kPlayerCount> players;
     std::array<Bullets, kPlayerCount> bullets;  // Indexed by shooter.
+    std::array<Shot, kPlayerCount> shots;       // Indexed by shooter.
 
     bool operator==(const State&) const = default;
 };
@@ -156,6 +170,25 @@ struct Rect {
 // both play the same part and this is always player 0.
 [[nodiscard]] int mover(Arena arena, std::uint16_t round);
 
+// --- Instant shot ------------------------------------------------------------
+
+// Whether the segment from a to b is clear of walls (touching one blocks it).
+[[nodiscard]] bool clear_line(Vec2 a, Vec2 b, Arena arena);
+
+// Whether an instant shot from `from` along `aim` hits a player at `target`:
+// the ray passes within kPlayerRadius of the target, and no wall blocks the
+// segment from the shooter to the point of the ray closest to the target.
+// Integers only, the same on every machine.
+[[nodiscard]] bool ray_hits(Vec2 from, Vec2 aim, Vec2 target, Arena arena);
+
+// Where the instant shots of one tick look for their target. target[i] is
+// where player i's shot looks for the opponent; empty: where the opponent is
+// in the state being played, as in a local game. A server that compensates
+// for latency fills it with where the shooter saw the opponent.
+struct HitContext {
+    std::array<std::optional<Vec2>, kPlayerCount> target;
+};
+
 // --- Functions ---------------------------------------------------------------
 
 // The state at the start of a round: each hit, or trade, starts the next one.
@@ -168,6 +201,7 @@ struct Rect {
 // Returns the state one tick later. Same arguments, same result, always.
 // Keeps simulating past the end of the match: stopping is up to the caller.
 [[nodiscard]] State step(const State& state, const Inputs& inputs);
+[[nodiscard]] State step(const State& state, const Inputs& inputs, const HitContext& context);
 
 [[nodiscard]] constexpr bool match_over(const State& state) {
     return state.tick >= kMatchTicks;

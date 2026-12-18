@@ -54,7 +54,7 @@ std::vector<std::uint8_t> encode(const InputMessage& message) {
 }
 
 // Layout: kind, u32 input tick per player, input per player, then the state
-// as snapshot.hpp writes it. 51 to 307 bytes.
+// as snapshot.hpp writes it. 53 to 329 bytes.
 std::vector<std::uint8_t> encode(const StateMessage& message) {
     util::ByteWriter out;
     out.u8(kState);

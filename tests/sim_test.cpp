@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 
@@ -28,6 +29,11 @@ int bullets_in_flight(const State& state, int player) {
         std::ranges::count_if(state.bullets[player], &Bullet::active));
 }
 
+int mirror(int buttons) {
+    const int kept = buttons & (kUp | kDown | kFire);
+    return kept | ((buttons & kLeft) != 0 ? kRight : 0) | ((buttons & kRight) != 0 ? kLeft : 0);
+}
+
 // The same game seen in a mirror: left becomes right, so the players trade seats.
 State mirror(State state) {
     std::swap(state.players[0], state.players[1]);
@@ -44,13 +50,22 @@ State mirror(State state) {
             }
         }
     }
+    std::swap(state.shots[0], state.shots[1]);
+    for (Shot& shot : state.shots) {
+        if (shot.fired) {
+            shot.from.x = kArenaWidth - shot.from.x;
+            shot.aim.x = -shot.aim.x;
+        }
+    }
     return state;
 }
 
-int mirror(int buttons) {
-    const int kept = buttons & (kUp | kDown | kFire);
-    return kept | ((buttons & kLeft) != 0 ? kRight : 0) | ((buttons & kRight) != 0 ? kLeft : 0);
+PlayerInput mirror(PlayerInput input) {
+    return {.buttons = static_cast<std::uint8_t>(mirror(input.buttons)),
+            .aim_x = static_cast<std::int8_t>(-input.aim_x),
+            .aim_y = input.aim_y};
 }
+
 
 }  // namespace
 
@@ -191,16 +206,23 @@ TEST_CASE("simultaneous hits score for both players") {
 TEST_CASE("neither seat has an advantage") {
     // The mirrored inputs must give the mirrored game, at every tick, in the
     // open and among the walls of kWalls, which is its own mirror image.
-    for (const Arena arena : {Arena::kOpen, Arena::kWalls}) {
-        CAPTURE(arena);
-        State game = initial_state({.weapon = Weapon::kBullets, .arena = arena});
+    for (const Rules rules : {Rules{Weapon::kBullets, Arena::kOpen},
+                              Rules{Weapon::kBullets, Arena::kWalls},
+                              Rules{Weapon::kHitscan, Arena::kOpen},
+                              Rules{Weapon::kHitscan, Arena::kWalls}}) {
+        CAPTURE(rules.weapon);
+        CAPTURE(rules.arena);
+        State game = initial_state(rules);
         State mirrored = mirror(game);
         REQUIRE(game == mirrored);
         bots::RandomInputs bots(2026);
         for (int i = 0; i < 20'000; ++i) {
-            const Inputs inputs = bots.next();
+            Inputs inputs = bots.next();
+            // Some free aim, so that the mirror is tested off the 8 directions.
+            inputs[0].aim_x = static_cast<std::int8_t>((i * 7) % 255 - 127);
+            inputs[0].aim_y = static_cast<std::int8_t>((i * 3) % 255 - 127);
             game = step(game, inputs);
-            mirrored = step(mirrored, hold(mirror(inputs[1].buttons), mirror(inputs[0].buttons)));
+            mirrored = step(mirrored, {mirror(inputs[1]), mirror(inputs[0])});
             REQUIRE(mirrored == mirror(game));
         }
         CHECK(game.players[0].score + game.players[1].score > 0);
@@ -299,4 +321,162 @@ TEST_CASE("a hit starts the next round") {
     REQUIRE(state.players[0].score == 1);
     CHECK(state.round == 1);
     CHECK(state.players[0].position == start_round({}, 1).players[0].position);
+}
+
+namespace {
+
+constexpr Vec2 at(std::int32_t x_px, std::int32_t y_px) {
+    return {x_px * kUnitsPerPixel, y_px * kUnitsPerPixel};
+}
+
+Inputs fire_at(Vec2 aim_first, Vec2 aim_second, bool first = true, bool second = false) {
+    Inputs inputs;
+    inputs[0] = {.buttons = static_cast<std::uint8_t>(first ? kFire : 0),
+                 .aim_x = static_cast<std::int8_t>(aim_first.x),
+                 .aim_y = static_cast<std::int8_t>(aim_first.y)};
+    inputs[1] = {.buttons = static_cast<std::uint8_t>(second ? kFire : 0),
+                 .aim_x = static_cast<std::int8_t>(aim_second.x),
+                 .aim_y = static_cast<std::int8_t>(aim_second.y)};
+    return inputs;
+}
+
+}  // namespace
+
+TEST_CASE("an instant shot hits within one player radius of the ray, and no further") {
+    const Vec2 from = at(100, 100);
+    const Vec2 right{kMaxAim, 0};
+    CHECK(ray_hits(from, right, {from.x + 1000, from.y + kPlayerRadius}, Arena::kOpen));
+    CHECK_FALSE(ray_hits(from, right, {from.x + 1000, from.y + kPlayerRadius + 1}, Arena::kOpen));
+    CHECK(ray_hits(from, right, {from.x + 1000, from.y - kPlayerRadius}, Arena::kOpen));
+    CHECK_FALSE(ray_hits(from, right, {from.x + 1000, from.y - kPlayerRadius - 1}, Arena::kOpen));
+    // Behind the shooter: missed, however close to the line.
+    CHECK_FALSE(ray_hits(from, right, {from.x - 10'000, from.y}, Arena::kOpen));
+    // Touching the shooter: hit whatever the aim.
+    CHECK(ray_hits(from, right, {from.x - kPlayerRadius, from.y}, Arena::kOpen));
+}
+
+TEST_CASE("an instant shot agrees with real-number geometry everywhere in the arena") {
+    // Random shooters, aims and targets, compared with doubles. Cases within
+    // 2 units of the edge are skipped: rounding may decide those either way.
+    std::uint64_t seed = 12345;
+    const auto next = [&seed](std::int32_t below) {
+        seed = seed * 6364136223846793005U + 1442695040888963407U;
+        return static_cast<std::int32_t>((seed >> 33) % static_cast<std::uint64_t>(below));
+    };
+    int hits = 0;
+    int checked = 0;
+    for (int i = 0; i < 200'000; ++i) {
+        const Vec2 from{next(kArenaWidth + 1), next(kArenaHeight + 1)};
+        const Vec2 target{next(kArenaWidth + 1), next(kArenaHeight + 1)};
+        Vec2 aim{next(2 * kMaxAim + 1) - kMaxAim, next(2 * kMaxAim + 1) - kMaxAim};
+        if (i % 10 == 0) {  // Aim near the target, so that hits are common.
+            const double dx = target.x - from.x;
+            const double dy = target.y - from.y;
+            const double scale = kMaxAim / std::max({std::abs(dx), std::abs(dy), 1.0});
+            aim = {static_cast<std::int32_t>(dx * scale), static_cast<std::int32_t>(dy * scale)};
+        }
+        if (aim == Vec2{}) {
+            continue;
+        }
+        const double dx = target.x - from.x;
+        const double dy = target.y - from.y;
+        const double length = std::hypot(aim.x, aim.y);
+        const double along = (dx * aim.x + dy * aim.y) / length;
+        const double distance =
+            along > 0 ? std::abs(dx * aim.y - dy * aim.x) / length : std::hypot(dx, dy);
+        if (std::abs(distance - kPlayerRadius) < 2.0) {
+            continue;
+        }
+        const bool expected = distance < kPlayerRadius;
+        REQUIRE(ray_hits(from, aim, target, Arena::kOpen) == expected);
+        hits += expected ? 1 : 0;
+        ++checked;
+    }
+    CHECK(checked > 190'000);
+    CHECK(hits > 10'000);
+}
+
+TEST_CASE("walls block instant shots and lines of sight") {
+    // kWalls: the centre pillar spans x = 450 to 510 px, y = 200 to 340 px.
+    CHECK_FALSE(clear_line(at(240, 270), at(720, 270), Arena::kWalls));
+    CHECK(clear_line(at(240, 270), at(720, 270), Arena::kOpen));
+    CHECK(clear_line(at(240, 50), at(720, 50), Arena::kWalls));
+    CHECK_FALSE(clear_line(at(240, 150), at(240, 470), Arena::kWalls));  // Left pair.
+    CHECK_FALSE(ray_hits(at(240, 270), {kMaxAim, 0}, at(720, 270), Arena::kWalls));
+    CHECK(ray_hits(at(240, 270), {kMaxAim, 0}, at(720, 270), Arena::kOpen));
+    // A target just past the edge of the pillar, seen past its corner.
+    CHECK(ray_hits(at(300, 180), {kMaxAim, 0}, at(680, 180), Arena::kWalls));
+    // The ray is stopped at the point closest to the target: a wall beyond
+    // the target does not matter.
+    CHECK(ray_hits(at(300, 270), {kMaxAim, 0}, at(400, 270), Arena::kWalls));
+}
+
+TEST_CASE("the duel arenas hide the mover at the start of each round") {
+    for (const Arena arena : {Arena::kPeek, Arena::kCrossing}) {
+        CAPTURE(arena);
+        for (std::uint16_t round = 0; round < 2; ++round) {
+            const State state = start_round({.weapon = Weapon::kHitscan, .arena = arena}, round);
+            const int moving = mover(arena, round);
+            CHECK_FALSE(clear_line(state.players[0].position, state.players[1].position, arena));
+            // Even aimed straight at it, the holder cannot hit the mover.
+            const Vec2 from = state.players[1 - moving].position;
+            const Vec2 target = state.players[moving].position;
+            const Vec2 d{(target.x - from.x) / 2048, (target.y - from.y) / 2048};
+            CHECK_FALSE(ray_hits(from, d, target, arena));
+        }
+    }
+}
+
+TEST_CASE("an instant shot scores at once, with the aim or the facing") {
+    // kOpen: Blue at (240, 270) faces right, Red at (720, 270).
+    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    State state = step(start, fire_at({0, 0}, {0, 0}));  // Aim (0, 0): the facing.
+    CHECK(state.players[0].score == 1);
+    CHECK(state.round == 1);
+    CHECK(state.shots[0] == Shot{.fired = true, .from = at(240, 270), .aim = {kMaxAim, 0}, .hit = true});
+
+    state = step(start, fire_at({kMaxAim, 20}, {0, 0}));  // Off by 20 / 127 of 480 px.
+    CHECK(state.players[0].score == 0);
+    CHECK(state.shots[0].fired);
+    CHECK_FALSE(state.shots[0].hit);
+    CHECK(state.players[0].cooldown == kFireCooldownTicks);
+    state = step(state, fire_at({kMaxAim, 0}, {0, 0}));  // Cooling down: no shot.
+    CHECK(state.shots[0] == Shot{});
+}
+
+TEST_CASE("shots on the same tick trade") {
+    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    const State state = step(start, fire_at({kMaxAim, 0}, {-kMaxAim, 0}, true, true));
+    CHECK(state.players[0].score == 1);
+    CHECK(state.players[1].score == 1);
+    CHECK(state.round == 1);
+    CHECK(state.shots[0].hit);
+    CHECK(state.shots[1].hit);
+}
+
+TEST_CASE("the hit context moves the target a shot is tested against") {
+    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    // Aimed 100 px above Red: a miss, unless Red is looked for there.
+    const Vec2 high{kMaxAim, -26};  // 480 px right, ~98 px up.
+    CHECK(step(start, fire_at(high, {0, 0})).players[0].score == 0);
+    HitContext context;
+    context.target[0] = at(720, 172);
+    CHECK(step(start, fire_at(high, {0, 0}), context).players[0].score == 1);
+    // Straight at Red, but Red is looked for elsewhere: a miss.
+    context.target[0] = at(720, 400);
+    CHECK(step(start, fire_at({kMaxAim, 0}, {0, 0}), context).players[0].score == 0);
+    // The context of the other player changes nothing for this one.
+    HitContext other;
+    other.target[1] = at(0, 0);
+    CHECK(step(start, fire_at({kMaxAim, 0}, {0, 0}), other).players[0].score == 1);
+}
+
+TEST_CASE("slow bullets leave no shots") {
+    bots::RandomInputs bots(3);
+    State state = initial_state();
+    for (int i = 0; i < 2000; ++i) {
+        state = step(state, bots.next());
+        REQUIRE(state.shots[0] == Shot{});
+        REQUIRE(state.shots[1] == Shot{});
+    }
 }

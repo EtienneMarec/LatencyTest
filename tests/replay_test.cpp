@@ -75,7 +75,7 @@ TEST_CASE("the 10,000-tick game exercises the rules") {
 
 TEST_CASE("the game is the same for every compiler and configuration") {
     // Recorded once. Change it only when the rules change on purpose.
-    CHECK(record_bots(2026, 10'000).hashes.back() == 0xF752E3B761676A38U);
+    CHECK(record_bots(2026, 10'000).hashes.back() == 0xE3BFE86C77495438U);
 }
 
 TEST_CASE("a divergence is reported at the exact tick") {
