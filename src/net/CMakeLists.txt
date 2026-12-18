@@ -1,5 +1,6 @@
 # Moves bytes. Knows nothing about the game.
 add_library(latency_net STATIC
+    impairment.cpp impairment.hpp
     simulated_network.cpp simulated_network.hpp
     transport.hpp
     udp_transport.cpp udp_transport.hpp)

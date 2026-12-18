@@ -161,3 +161,63 @@ TEST_CASE("jitter spreads arrivals around the latency") {
     // Arrivals are seen at the next whole millisecond: 0.5 ms more on average.
     CHECK(total / 5000 == 75);
 }
+
+namespace {
+
+// A perfect wire inside this process: what one end sends, the other gets.
+class Loopback final : public Transport {
+public:
+    void send(std::span<const std::uint8_t> bytes) override {
+        queue_.emplace_back(bytes.begin(), bytes.end());
+    }
+    std::optional<Packet> receive() override {
+        if (queue_.empty()) {
+            return std::nullopt;
+        }
+        Packet packet = std::move(queue_.front());
+        queue_.erase(queue_.begin());
+        return packet;
+    }
+
+private:
+    std::vector<Packet> queue_;
+};
+
+}  // namespace
+
+TEST_CASE("bad luck in front of another transport is the simulated network's") {
+    // Direction 0 of a simulated network draws from the first number of its
+    // seed's generator.
+    constexpr std::uint64_t kSeed = 11;
+    constexpr std::uint32_t kCount = 2000;
+    Stats simulated_stats;
+    const Trace simulated = send_numbered(kTarget, kSeed, kCount, 0, &simulated_stats);
+
+    Loopback wire;
+    ImpairedTransport impaired(wire, kTarget, util::Random(kSeed).next());
+    Trace trace;
+    for (std::int64_t ms = 0; ms < 16 * std::int64_t{kCount} + 1000; ++ms) {
+        impaired.advance_to(std::chrono::milliseconds(ms));
+        if (ms % 16 == 0 && ms / 16 < kCount) {
+            util::ByteWriter writer;
+            writer.u32(static_cast<std::uint32_t>(ms / 16));
+            impaired.send(writer.bytes());
+        }
+        while (const auto packet = wire.receive()) {
+            util::ByteReader reader(*packet);
+            trace.emplace_back(ms, reader.u32());
+        }
+    }
+    CHECK(trace == simulated);
+    CHECK(impaired.stats() == simulated_stats);
+    CHECK(simulated_stats.lost > 0);
+}
+
+TEST_CASE("with no latency, an impaired transport sends at once") {
+    Loopback wire;
+    ImpairedTransport impaired(wire, {}, 1);
+    impaired.send(std::vector<std::uint8_t>{4, 2});
+    CHECK(wire.receive() == Packet{4, 2});
+    impaired.send(std::vector<std::uint8_t>{5});
+    CHECK(impaired.receive() == Packet{5});  // Receiving reads the wire.
+}
