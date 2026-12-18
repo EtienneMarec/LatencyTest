@@ -76,6 +76,8 @@ public:
     }
     // Rollback only.
     [[nodiscard]] const RollbackPeer& peer(int player) const { return *peers_[player]; }
+    // Rollback only. See RollbackPeer::inject_desync_for_test.
+    void inject_desync_for_test(int player) { peers_[player]->inject_desync_for_test(); }
     // Key changes of this player not yet seen on their own screen, and on the
     // opponent's.
     [[nodiscard]] std::size_t unmeasured_own(int player) const {
