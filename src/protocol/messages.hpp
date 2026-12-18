@@ -7,8 +7,14 @@
 #include <vector>
 
 #include "sim/sim.hpp"
+#include "util/bytes.hpp"
 
 namespace protocol {
+
+// One input in 3 bytes: buttons, aim x, aim y. Used by every message and by
+// recordings. Reading refuses unknown buttons and an aim of -128.
+void write_input(util::ByteWriter& out, sim::PlayerInput input);
+[[nodiscard]] std::optional<sim::PlayerInput> read_input(util::ByteReader& in);
 
 // How many of its latest inputs a client puts in every packet. An input is
 // lost only if 8 packets in a row are: at 5% independent loss, about once in

@@ -6,15 +6,15 @@
 
 TEST_CASE("an input message survives a trip through bytes") {
     protocol::InputMessage message{.tick = 123'456, .count = 3};
-    message.inputs[0] = {sim::kUp | sim::kFire};
-    message.inputs[1] = {sim::kUp};
-    message.inputs[2] = {sim::kLeft | sim::kDown};
+    message.inputs[0] = {.buttons = sim::kUp | sim::kFire, .aim_x = 127, .aim_y = -127};
+    message.inputs[1] = {.buttons = sim::kUp, .aim_x = -5, .aim_y = 0};
+    message.inputs[2] = {.buttons = sim::kLeft | sim::kDown, .aim_x = 0, .aim_y = 0};
     const auto bytes = protocol::encode(message);
-    CHECK(bytes.size() == 9);
+    CHECK(bytes.size() == 15);
     CHECK(protocol::decode_input(bytes) == message);
 
     message.count = protocol::kInputHistory;
-    CHECK(protocol::encode(message).size() == 14);
+    CHECK(protocol::encode(message).size() == 30);
     CHECK(protocol::decode_input(protocol::encode(message)) == message);
 }
 
@@ -39,7 +39,8 @@ TEST_CASE("an input message holds 1 to 8 inputs") {
 
 TEST_CASE("a state message survives a trip through bytes") {
     sim::State state = sim::initial_state();
-    const sim::Inputs inputs{sim::PlayerInput{sim::kFire}, sim::PlayerInput{sim::kLeft}};
+    const sim::Inputs inputs{sim::PlayerInput{.buttons = sim::kFire, .aim_x = 3, .aim_y = 100},
+                             sim::PlayerInput{.buttons = sim::kLeft, .aim_x = -127, .aim_y = 0}};
     state = sim::step(state, inputs);
     const protocol::StateMessage message{.state = state, .input_ticks = {7, 9}, .inputs = inputs};
     CHECK(protocol::decode_state(protocol::encode(message)) == message);
@@ -52,6 +53,20 @@ TEST_CASE("unknown buttons are refused") {
     protocol::StateMessage state{.state = sim::initial_state()};
     state.inputs[1].buttons = 0x80;
     CHECK_FALSE(protocol::decode_state(protocol::encode(state)).has_value());
+}
+
+TEST_CASE("an aim of -128 is refused, so that every aim has a mirror") {
+    protocol::InputMessage input{.tick = 5, .count = 2};
+    input.inputs[1].aim_x = -128;
+    CHECK_FALSE(protocol::decode_input(protocol::encode(input)).has_value());
+    input.inputs[1] = {.buttons = 0, .aim_x = 0, .aim_y = -128};
+    CHECK_FALSE(protocol::decode_input(protocol::encode(input)).has_value());
+    protocol::StateMessage state{.state = sim::initial_state()};
+    state.inputs[0].aim_y = -128;
+    CHECK_FALSE(protocol::decode_state(protocol::encode(state)).has_value());
+    protocol::PeerMessage peer{.tick = 2, .count = 1};
+    peer.inputs[0].aim_x = -128;
+    CHECK_FALSE(protocol::decode_peer(protocol::encode(peer)).has_value());
 }
 
 TEST_CASE("a message of one kind is not read as the other") {
@@ -77,15 +92,15 @@ TEST_CASE("cut messages are refused") {
 TEST_CASE("a peer message survives a trip through bytes") {
     protocol::PeerMessage message{
         .tick = 70'000, .count = 2, .advantage = -3, .hash_tick = 69'990, .hash = 0x0123'4567'89AB'CDEF};
-    message.inputs[0] = {sim::kDown | sim::kFire};
-    message.inputs[1] = {sim::kRight};
+    message.inputs[0] = {.buttons = sim::kDown | sim::kFire, .aim_x = -60, .aim_y = 61};
+    message.inputs[1] = {.buttons = sim::kRight, .aim_x = 0, .aim_y = 0};
     const auto bytes = protocol::encode(message);
-    CHECK(bytes.size() == 21);
+    CHECK(bytes.size() == 25);
     CHECK(protocol::decode_peer(bytes) == message);
 
     message.count = protocol::kInputHistory;
     message.advantage = 127;
-    CHECK(protocol::encode(message).size() == 27);
+    CHECK(protocol::encode(message).size() == 43);
     CHECK(protocol::decode_peer(protocol::encode(message)) == message);
 }
 

@@ -115,6 +115,15 @@ TEST_CASE("a recording keeps its rules, and is replayed with them") {
     CHECK(replay::first_divergence(recording) == std::size_t{0});
 }
 
+TEST_CASE("a recording keeps the aim") {
+    const TemporaryFile file;
+    replay::Recording recording = record_bots(7, 10);
+    recording.inputs[3][0].aim_x = -127;
+    recording.inputs[4][1].aim_y = 55;
+    REQUIRE(replay::save(recording, file.path));
+    CHECK(replay::load(file.path) == recording);
+}
+
 TEST_CASE("damaged or missing files are refused") {
     const TemporaryFile file;
     CHECK_FALSE(replay::load(file.path).has_value());

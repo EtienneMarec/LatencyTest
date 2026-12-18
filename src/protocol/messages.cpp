@@ -1,7 +1,6 @@
 #include "protocol/messages.hpp"
 
 #include "protocol/snapshot.hpp"
-#include "util/bytes.hpp"
 
 namespace protocol {
 
@@ -23,21 +22,39 @@ constexpr std::uint8_t kAllButtons = sim::kUp | sim::kDown | sim::kLeft | sim::k
 
 }  // namespace
 
-// Layout: kind, u32 tick, u8 count, then count buttons bytes, newest first.
-// 7 to 14 bytes.
+void write_input(util::ByteWriter& out, sim::PlayerInput input) {
+    out.u8(input.buttons);
+    out.u8(static_cast<std::uint8_t>(input.aim_x));
+    out.u8(static_cast<std::uint8_t>(input.aim_y));
+}
+
+std::optional<sim::PlayerInput> read_input(util::ByteReader& in) {
+    sim::PlayerInput input;
+    input.buttons = in.u8();
+    input.aim_x = static_cast<std::int8_t>(in.u8());
+    input.aim_y = static_cast<std::int8_t>(in.u8());
+    if ((input.buttons & ~kAllButtons) != 0 || input.aim_x < -sim::kMaxAim ||
+        input.aim_y < -sim::kMaxAim) {
+        return std::nullopt;
+    }
+    return input;
+}
+
+// Layout: kind, u32 tick, u8 count, then count inputs, newest first.
+// 9 to 30 bytes.
 std::vector<std::uint8_t> encode(const InputMessage& message) {
     util::ByteWriter out;
     out.u8(kInput);
     out.u32(message.tick);
     out.u8(message.count);
     for (int i = 0; i < message.count; ++i) {
-        out.u8(message.inputs[i].buttons);
+        write_input(out, message.inputs[i]);
     }
     return out.bytes();
 }
 
-// Layout: kind, u32 input tick per player, buttons per player, then the state
-// as snapshot.hpp writes it. 45 to 301 bytes.
+// Layout: kind, u32 input tick per player, input per player, then the state
+// as snapshot.hpp writes it. 49 to 305 bytes.
 std::vector<std::uint8_t> encode(const StateMessage& message) {
     util::ByteWriter out;
     out.u8(kState);
@@ -45,7 +62,7 @@ std::vector<std::uint8_t> encode(const StateMessage& message) {
         out.u32(tick);
     }
     for (const sim::PlayerInput input : message.inputs) {
-        out.u8(input.buttons);
+        write_input(out, input);
     }
     std::vector<std::uint8_t> bytes = out.bytes();
     const std::vector<std::uint8_t> state = encode(message.state);
@@ -53,15 +70,15 @@ std::vector<std::uint8_t> encode(const StateMessage& message) {
     return bytes;
 }
 
-// Layout: kind, u32 tick, u8 count, count buttons bytes newest first, i8
-// advantage, u32 hash tick, u64 hash. 20 to 27 bytes.
+// Layout: kind, u32 tick, u8 count, count inputs newest first, i8 advantage,
+// u32 hash tick, u64 hash. 22 to 43 bytes.
 std::vector<std::uint8_t> encode(const PeerMessage& message) {
     util::ByteWriter out;
     out.u8(kPeer);
     out.u32(message.tick);
     out.u8(message.count);
     for (int i = 0; i < message.count; ++i) {
-        out.u8(message.inputs[i].buttons);
+        write_input(out, message.inputs[i]);
     }
     out.u8(static_cast<std::uint8_t>(message.advantage));
     out.u32(message.hash_tick);
@@ -93,10 +110,11 @@ std::optional<InputMessage> decode_input(std::span<const std::uint8_t> bytes) {
         return std::nullopt;
     }
     for (int i = 0; i < message.count; ++i) {
-        message.inputs[i].buttons = in.u8();
-        if ((message.inputs[i].buttons & ~kAllButtons) != 0) {
+        const auto input = read_input(in);
+        if (!input) {
             return std::nullopt;
         }
+        message.inputs[i] = *input;
     }
     if (!in.complete()) {
         return std::nullopt;
@@ -114,10 +132,11 @@ std::optional<StateMessage> decode_state(std::span<const std::uint8_t> bytes) {
         tick = in.u32();
     }
     for (sim::PlayerInput& input : message.inputs) {
-        input.buttons = in.u8();
-        if ((input.buttons & ~kAllButtons) != 0) {
+        const auto read = read_input(in);
+        if (!read) {
             return std::nullopt;
         }
+        input = *read;
     }
     if (in.remaining() == 0) {  // Also true when the header was cut short.
         return std::nullopt;
@@ -142,10 +161,11 @@ std::optional<PeerMessage> decode_peer(std::span<const std::uint8_t> bytes) {
         return std::nullopt;
     }
     for (int i = 0; i < message.count; ++i) {
-        message.inputs[i].buttons = in.u8();
-        if ((message.inputs[i].buttons & ~kAllButtons) != 0) {
+        const auto input = read_input(in);
+        if (!input) {
             return std::nullopt;
         }
+        message.inputs[i] = *input;
     }
     message.advantage = static_cast<std::int8_t>(in.u8());
     message.hash_tick = in.u32();

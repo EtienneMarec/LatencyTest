@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "protocol/messages.hpp"
 #include "util/bytes.hpp"
 
 namespace replay {
@@ -11,11 +12,13 @@ namespace {
 
 // File layout, all integers little-endian:
 //   u32 magic, u32 version, u8 weapon, u8 arena, u32 tick count,
-//   then per tick: u8 buttons of player 0, u8 buttons of player 1, u64 hash.
-// Version 1 had no rules. Older versions are refused, not converted.
+//   then per tick: the input of each player (3 bytes, as in the messages),
+//   u64 hash.
+// Version 1 had no rules and no aim. Older versions are refused, not
+// converted.
 constexpr std::uint32_t kMagic = 0x5052544C;  // "LTRP"
 constexpr std::uint32_t kVersion = 2;
-constexpr std::size_t kTickBytes = 10;
+constexpr std::size_t kTickBytes = 14;
 
 }  // namespace
 
@@ -43,8 +46,8 @@ bool save(const Recording& recording, const std::filesystem::path& path) {
     data.u8(static_cast<std::uint8_t>(recording.rules.arena));
     data.u32(static_cast<std::uint32_t>(recording.inputs.size()));
     for (std::size_t i = 0; i < recording.inputs.size(); ++i) {
-        data.u8(recording.inputs[i][0].buttons);
-        data.u8(recording.inputs[i][1].buttons);
+        protocol::write_input(data, recording.inputs[i][0]);
+        protocol::write_input(data, recording.inputs[i][1]);
         data.u64(recording.hashes[i]);
     }
 
@@ -74,7 +77,11 @@ std::optional<Recording> load(const std::filesystem::path& path) {
     for (std::uint64_t i = 0; i < ticks; ++i) {
         sim::Inputs inputs;
         for (sim::PlayerInput& input : inputs) {
-            input.buttons = data.u8();
+            const auto read = protocol::read_input(data);
+            if (!read) {
+                return std::nullopt;
+            }
+            input = *read;
         }
         recording.inputs.push_back(inputs);
         recording.hashes.push_back(data.u64());

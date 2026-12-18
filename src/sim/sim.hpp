@@ -70,9 +70,18 @@ enum Button : std::uint8_t {
     kFire = 1 << 4,
 };
 
-// Buttons held by one player during one tick, one bit per button.
+// The longest aim on each axis. -128 is not used, so that every aim has a
+// mirror image.
+inline constexpr int kMaxAim = 127;
+
+// Buttons held by one player during one tick, one bit per button, and where
+// the player aims: a direction, not a point, each axis from -kMaxAim to
+// kMaxAim. (0, 0) means "the way I face". Only the instant shot uses the aim;
+// slow bullets fly the way the player faces.
 struct PlayerInput {
     std::uint8_t buttons = 0;
+    std::int8_t aim_x = 0;
+    std::int8_t aim_y = 0;
 
     bool operator==(const PlayerInput&) const = default;
 };
