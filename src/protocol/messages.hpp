@@ -56,13 +56,25 @@ struct PeerMessage {
     bool operator==(const PeerMessage&) const = default;
 };
 
+// Peer to peer, before the match: "I am here, and these are my settings".
+// Each peer sends it until it hears the other, and answers every one it gets.
+// Both must play with the same input delay: the first ticks' empty inputs
+// depend on it.
+struct HelloMessage {
+    std::uint8_t input_delay_ticks = 0;
+
+    bool operator==(const HelloMessage&) const = default;
+};
+
 [[nodiscard]] std::vector<std::uint8_t> encode(const InputMessage& message);
 [[nodiscard]] std::vector<std::uint8_t> encode(const StateMessage& message);
 [[nodiscard]] std::vector<std::uint8_t> encode(const PeerMessage& message);
+[[nodiscard]] std::vector<std::uint8_t> encode(const HelloMessage& message);
 
 // Return nothing if the bytes are not a valid message of that kind.
 [[nodiscard]] std::optional<InputMessage> decode_input(std::span<const std::uint8_t> bytes);
 [[nodiscard]] std::optional<StateMessage> decode_state(std::span<const std::uint8_t> bytes);
 [[nodiscard]] std::optional<PeerMessage> decode_peer(std::span<const std::uint8_t> bytes);
+[[nodiscard]] std::optional<HelloMessage> decode_hello(std::span<const std::uint8_t> bytes);
 
 }  // namespace protocol

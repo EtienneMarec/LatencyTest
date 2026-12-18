@@ -113,3 +113,19 @@ TEST_CASE("a peer message is not read as another kind, nor cut short") {
     longer.push_back(0);
     CHECK_FALSE(protocol::decode_peer(longer).has_value());
 }
+
+TEST_CASE("a hello message survives a trip through bytes, and checks the version") {
+    const protocol::HelloMessage hello{.input_delay_ticks = 2};
+    auto bytes = protocol::encode(hello);
+    CHECK(bytes.size() == 3);
+    CHECK(protocol::decode_hello(bytes) == hello);
+    CHECK_FALSE(protocol::decode_peer(bytes).has_value());
+    CHECK_FALSE(protocol::decode_hello(protocol::encode(protocol::PeerMessage{.tick = 1})).has_value());
+    bytes[1] = 99;  // Another protocol version.
+    CHECK_FALSE(protocol::decode_hello(bytes).has_value());
+    bytes = protocol::encode(hello);
+    bytes.push_back(0);
+    CHECK_FALSE(protocol::decode_hello(bytes).has_value());
+    bytes.resize(2);
+    CHECK_FALSE(protocol::decode_hello(bytes).has_value());
+}
