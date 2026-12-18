@@ -1,4 +1,4 @@
-#include "cli/network_options.hpp"
+#include "cli/options.hpp"
 
 #include <charconv>
 #include <string_view>
@@ -15,12 +15,12 @@ bool parse(std::string_view text, Integer max, Integer& value) {
 
 }  // namespace
 
-std::optional<NetworkOptions> parse_network_options(std::span<const char* const> arguments) {
+std::optional<Options> parse_options(std::span<const char* const> arguments) {
     if (arguments.size() % 2 != 0) {
         return std::nullopt;
     }
     constexpr int kMaxMilliseconds = 10'000;
-    NetworkOptions options;
+    Options options;
     for (std::size_t i = 0; i < arguments.size(); i += 2) {
         const std::string_view name = arguments[i];
         const std::string_view text = arguments[i + 1];

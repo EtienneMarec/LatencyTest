@@ -10,7 +10,7 @@
 
 #include "app/tick_clock.hpp"
 #include "bots/random_inputs.hpp"
-#include "cli/network_options.hpp"
+#include "cli/options.hpp"
 #include "methods/naive.hpp"
 #include "replay/replay.hpp"
 #include "sim/sim.hpp"
@@ -123,7 +123,7 @@ const char* delay_text(const methods::PlayerMetrics& metrics) {
                       metrics.delays.size());
 }
 
-void draw(const methods::Naive& game, const cli::NetworkOptions& options, bool finished) {
+void draw(const methods::Naive& game, const cli::Options& options, bool finished) {
     ClearBackground(DARKGRAY);
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         draw_view(game, player, finished);
@@ -159,7 +159,7 @@ bool save_frame(const char* path) {
 struct Arguments {
     Mode mode = Mode::kPlay;
     const char* path = nullptr;  // Unused in kPlay.
-    cli::NetworkOptions network;
+    cli::Options network;
 };
 
 std::optional<Arguments> parse_arguments(std::span<const char* const> arguments) {
@@ -178,7 +178,7 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
             arguments = arguments.subspan(2);
         }
     }
-    const auto network = cli::parse_network_options(arguments);
+    const auto network = cli::parse_options(arguments);
     if (!network) {
         return std::nullopt;
     }
@@ -194,8 +194,8 @@ int main(int argc, char** argv) {
     if (!arguments) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>] "
-                     "[network options]\n%s",
-                     cli::kNetworkUsage);
+                     "[options]\n%s",
+                     cli::kUsage);
         return 2;
     }
     const Mode mode = arguments->mode;

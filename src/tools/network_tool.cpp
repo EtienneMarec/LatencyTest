@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "cli/network_options.hpp"
+#include "cli/options.hpp"
 #include "net/simulated_network.hpp"
 #include "sim/sim.hpp"
 #include "util/bytes.hpp"
@@ -22,10 +22,10 @@ int main(int argc, char** argv) {
         ok = error == std::errc{} && end == text.data() + text.size() && count > 0;
     }
     const auto options =
-        ok ? cli::parse_network_options(arguments.subspan(2)) : std::nullopt;
+        ok ? cli::parse_options(arguments.subspan(2)) : std::nullopt;
     if (!options) {
-        std::fprintf(stderr, "usage: latency_network_tool <packets> [network options]\n%s",
-                     cli::kNetworkUsage);
+        std::fprintf(stderr, "usage: latency_network_tool <packets> [options]\n%s",
+                     cli::kUsage);
         return 2;
     }
 

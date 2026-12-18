@@ -3,7 +3,7 @@ add_executable(latency_tests
     hash_test.cpp
     messages_test.cpp
     naive_test.cpp
-    network_options_test.cpp
+    options_test.cpp
     network_test.cpp
     replay_test.cpp
     sim_test.cpp

@@ -8,13 +8,13 @@
 
 namespace cli {
 
-struct NetworkOptions {
+struct Options {
     net::Conditions conditions = net::kTargetConditions;
     std::uint64_t seed = 1;
 };
 
-inline constexpr const char* kNetworkUsage =
-    "network options, with their default:\n"
+inline constexpr const char* kUsage =
+    "options, with their default:\n"
     "  --rtt 150        round trip in ms, split evenly between both directions\n"
     "  --jitter 10      each packet takes up to this many ms more or less\n"
     "  --loss 5         percentage of packets lost\n"
@@ -23,7 +23,6 @@ inline constexpr const char* kNetworkUsage =
     "  --seed 1         same seed, same luck\n";
 
 // Reads "--name value" pairs. Returns nothing if any of them is wrong.
-[[nodiscard]] std::optional<NetworkOptions> parse_network_options(
-    std::span<const char* const> arguments);
+[[nodiscard]] std::optional<Options> parse_options(std::span<const char* const> arguments);
 
 }  // namespace cli

@@ -2,12 +2,12 @@
 
 #include <vector>
 
-#include "cli/network_options.hpp"
+#include "cli/options.hpp"
 
 using namespace std::chrono_literals;
 
 TEST_CASE("without options, the network has the target conditions") {
-    const auto options = cli::parse_network_options({});
+    const auto options = cli::parse_options({});
     REQUIRE(options.has_value());
     CHECK(options->conditions.latency == 75ms);
     CHECK(options->conditions.loss_percent == 5);
@@ -16,7 +16,7 @@ TEST_CASE("without options, the network has the target conditions") {
 TEST_CASE("options are read, and the round trip is split in two") {
     const std::vector<const char*> arguments{"--rtt",       "101", "--jitter",  "3", "--loss", "0",
                                              "--duplicate", "7",   "--reorder", "8", "--seed", "99"};
-    const auto options = cli::parse_network_options(arguments);
+    const auto options = cli::parse_options(arguments);
     REQUIRE(options.has_value());
     CHECK(options->conditions.latency == 50'500us);
     CHECK(options->conditions.jitter == 3ms);
@@ -33,6 +33,6 @@ TEST_CASE("wrong options are refused") {
     };
     for (const auto& arguments : wrong) {
         CAPTURE(arguments[0]);
-        CHECK_FALSE(cli::parse_network_options(arguments).has_value());
+        CHECK_FALSE(cli::parse_options(arguments).has_value());
     }
 }

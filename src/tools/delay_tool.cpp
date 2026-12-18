@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "bots/random_inputs.hpp"
-#include "cli/network_options.hpp"
+#include "cli/options.hpp"
 #include "methods/naive.hpp"
 #include "sim/sim.hpp"
 
@@ -34,7 +34,7 @@ double expected_ms(const net::Conditions& conditions) {
     return milliseconds(static_cast<double>(2 * one_way_ticks));
 }
 
-void play(const cli::NetworkOptions& options) {
+void play(const cli::Options& options) {
     methods::Naive game(options.conditions, options.seed);
     bots::RandomInputs bots(kBotSeed);
     sim::Inputs pressed{};
@@ -83,10 +83,10 @@ int main(int argc, char** argv) {
     if (sweep) {
         arguments = arguments.subspan(1);
     }
-    const auto options = cli::parse_network_options(arguments);
+    const auto options = cli::parse_options(arguments);
     if (!options) {
-        std::fprintf(stderr, "usage: latency_delay_tool [--sweep] [network options]\n%s",
-                     cli::kNetworkUsage);
+        std::fprintf(stderr, "usage: latency_delay_tool [--sweep] [options]\n%s",
+                     cli::kUsage);
         return 2;
     }
 
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     for (int rtt = 0; rtt <= 300; rtt += 25) {
-        cli::NetworkOptions swept = *options;
+        cli::Options swept = *options;
         swept.conditions.latency = std::chrono::microseconds(rtt * 500);
         play(swept);
     }
