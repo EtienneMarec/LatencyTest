@@ -35,7 +35,8 @@ void Naive::send_keys(int player, sim::PlayerInput pressed) {
         client.waiting_changes.push_back(elapsed_ticks_);
         client.last_pressed = pressed;
     }
-    const protocol::InputMessage message{.tick = elapsed_ticks_, .input = pressed};
+    protocol::InputMessage message{.tick = elapsed_ticks_};
+    message.inputs[0] = pressed;
     networks_[player].endpoint(kClient).send(protocol::encode(message));
 }
 
@@ -51,7 +52,7 @@ void Naive::run_server() {
             const auto message = protocol::decode_input(*packet);
             if (message && message->tick > newest) {
                 newest = message->tick;
-                server_.inputs[player] = message->input;
+                server_.inputs[player] = message->inputs[0];
             }
         }
         if (sim::match_over(server_.state)) {

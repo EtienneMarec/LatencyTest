@@ -5,28 +5,64 @@
 #include "protocol/messages.hpp"
 
 TEST_CASE("an input message survives a trip through bytes") {
-    const protocol::InputMessage message{.tick = 123'456, .input = {sim::kUp | sim::kFire}};
+    protocol::InputMessage message{.tick = 123'456, .count = 3};
+    message.inputs[0] = {sim::kUp | sim::kFire};
+    message.inputs[1] = {sim::kUp};
+    message.inputs[2] = {sim::kLeft | sim::kDown};
     const auto bytes = protocol::encode(message);
-    CHECK(bytes.size() == 6);
+    CHECK(bytes.size() == 9);
     CHECK(protocol::decode_input(bytes) == message);
+
+    message.count = protocol::kInputHistory;
+    CHECK(protocol::encode(message).size() == 14);
+    CHECK(protocol::decode_input(protocol::encode(message)) == message);
+}
+
+TEST_CASE("an input message cannot hold inputs from before the first tick") {
+    protocol::InputMessage message{.tick = 2, .count = 2};
+    CHECK(protocol::decode_input(protocol::encode(message)).has_value());
+    message.count = 3;
+    CHECK_FALSE(protocol::decode_input(protocol::encode(message)).has_value());
+}
+
+TEST_CASE("an input message holds 1 to 8 inputs") {
+    // Byte 5 is the count. The encoder cannot write a wrong one: edit it by hand.
+    auto bytes = protocol::encode(protocol::InputMessage{.tick = 100, .count = 1});
+    bytes[5] = 0;
+    bytes.pop_back();
+    CHECK_FALSE(protocol::decode_input(bytes).has_value());
+    bytes = protocol::encode(protocol::InputMessage{.tick = 100, .count = 8});
+    bytes[5] = 9;
+    bytes.push_back(0);
+    CHECK_FALSE(protocol::decode_input(bytes).has_value());
 }
 
 TEST_CASE("a state message survives a trip through bytes") {
     sim::State state = sim::initial_state();
-    state = sim::step(state, {sim::PlayerInput{sim::kFire}, sim::PlayerInput{sim::kLeft}});
-    const protocol::StateMessage message{.state = state, .input_ticks = {7, 9}};
+    const sim::Inputs inputs{sim::PlayerInput{sim::kFire}, sim::PlayerInput{sim::kLeft}};
+    state = sim::step(state, inputs);
+    const protocol::StateMessage message{.state = state, .input_ticks = {7, 9}, .inputs = inputs};
     CHECK(protocol::decode_state(protocol::encode(message)) == message);
 }
 
+TEST_CASE("unknown buttons are refused") {
+    protocol::InputMessage input{.tick = 5, .count = 2};
+    input.inputs[1].buttons = 0x80;
+    CHECK_FALSE(protocol::decode_input(protocol::encode(input)).has_value());
+    protocol::StateMessage state{.state = sim::initial_state()};
+    state.inputs[1].buttons = 0x80;
+    CHECK_FALSE(protocol::decode_state(protocol::encode(state)).has_value());
+}
+
 TEST_CASE("a message of one kind is not read as the other") {
-    const auto input = protocol::encode(protocol::InputMessage{.tick = 1, .input = {}});
+    const auto input = protocol::encode(protocol::InputMessage{.tick = 1});
     const auto state = protocol::encode(protocol::StateMessage{.state = sim::initial_state()});
     CHECK_FALSE(protocol::decode_state(input).has_value());
     CHECK_FALSE(protocol::decode_input(state).has_value());
 }
 
 TEST_CASE("cut messages are refused") {
-    const auto input = protocol::encode(protocol::InputMessage{.tick = 1, .input = {}});
+    const auto input = protocol::encode(protocol::InputMessage{.tick = 9, .count = 8});
     const auto state = protocol::encode(protocol::StateMessage{.state = sim::initial_state()});
     REQUIRE(protocol::decode_input(input).has_value());
     REQUIRE(protocol::decode_state(state).has_value());
