@@ -316,20 +316,31 @@ State step(const State& state, const Inputs& inputs, const HitContext& context) 
 
     // Every phase runs for both players before the next one starts, so that the
     // processing order gives neither of them an advantage.
+    // Instant shots are judged on the positions at the start of the tick: the
+    // last frame the players saw before pressing. So on a perfect network a
+    // shot hits exactly when the shooter's screen showed it on target.
+    const bool instant = next.rules.weapon == Weapon::kHitscan;
+    if (instant) {
+        for (int i = 0; i < kPlayerCount; ++i) {
+            fire(next.players[i], inputs[i], next.rules.weapon, next.bullets[i], next.shots[i]);
+        }
+        for (int i = 0; i < kPlayerCount; ++i) {
+            Shot& shot = next.shots[i];
+            if (shot.fired) {
+                const Vec2 target = context.target[i].value_or(next.players[1 - i].position);
+                shot.hit = ray_hits(shot.from, shot.aim, target, next.rules.arena);
+            }
+        }
+    }
     for (int i = 0; i < kPlayerCount; ++i) {
         move_player(next.players[i], inputs[i], next.rules.arena);
     }
     for (Bullets& bullets : next.bullets) {
         move_bullets(bullets, next.rules.arena);
     }
-    for (int i = 0; i < kPlayerCount; ++i) {
-        fire(next.players[i], inputs[i], next.rules.weapon, next.bullets[i], next.shots[i]);
-    }
-    for (int i = 0; i < kPlayerCount; ++i) {
-        Shot& shot = next.shots[i];
-        if (shot.fired) {
-            const Vec2 target = context.target[i].value_or(next.players[1 - i].position);
-            shot.hit = ray_hits(shot.from, shot.aim, target, next.rules.arena);
+    if (!instant) {
+        for (int i = 0; i < kPlayerCount; ++i) {
+            fire(next.players[i], inputs[i], next.rules.weapon, next.bullets[i], next.shots[i]);
         }
     }
 

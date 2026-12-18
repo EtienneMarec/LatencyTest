@@ -183,7 +183,7 @@ struct Rect {
 
 // Where the instant shots of one tick look for their target. target[i] is
 // where player i's shot looks for the opponent; empty: where the opponent is
-// in the state being played, as in a local game. A server that compensates
+// at the start of the tick, as in a local game. A server that compensates
 // for latency fills it with where the shooter saw the opponent.
 struct HitContext {
     std::array<std::optional<Vec2>, kPlayerCount> target;
