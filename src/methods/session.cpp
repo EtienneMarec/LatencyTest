@@ -1,0 +1,187 @@
+#include "methods/session.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "methods/naive.hpp"
+#include "methods/prediction.hpp"
+#include "protocol/messages.hpp"
+
+namespace methods {
+
+namespace {
+
+std::unique_ptr<Client> make_client(int player, const Settings& settings) {
+    if (settings.method == Method::kNaive) {
+        return std::make_unique<NaiveClient>(player);
+    }
+    return std::make_unique<PredictionClient>(player, settings);
+}
+
+double distance_in_pixels(sim::Vec2 a, sim::Vec2 b) {
+    const double dx = static_cast<double>(a.x) - static_cast<double>(b.x);
+    const double dy = static_cast<double>(a.y) - static_cast<double>(b.y);
+    return std::sqrt(dx * dx + dy * dy) / sim::kUnitsPerPixel;
+}
+
+}  // namespace
+
+Session::Session(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings)
+    : Session(conditions, util::Random(seed), settings) {}
+
+Session::Session(const net::Conditions& conditions, util::Random seeds, const Settings& settings)
+    : settings_(settings),
+      server_(settings.buffer_ticks),
+      clients_{make_client(0, settings), make_client(1, settings)},
+      networks_{{{conditions, seeds.next()}, {conditions, seeds.next()}}} {}
+
+// Within one tick, things happen in this order, so that on a perfect network
+// a key pressed at tick T is on screen at tick T, as in a local game.
+void Session::tick(const sim::Inputs& pressed) {
+    ++elapsed_ticks_;
+    const net::Time now{std::int64_t{elapsed_ticks_} * 1'000'000 / sim::kTicksPerSecond};
+    for (net::SimulatedNetwork& network : networks_) {
+        network.advance_to(now);
+    }
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        send_keys(player, pressed[player]);
+    }
+    run_server();
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        receive_states(player);
+    }
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        measure_delays(player);
+        measure_screen(player);
+    }
+    // A key change is seen once the screen it was waited on shows it.
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        Player& presser = players_[player];
+        const auto pop_seen = [&](std::deque<std::uint32_t>& waiting, std::uint32_t seen,
+                                  std::vector<int>& delays) {
+            while (!waiting.empty() && waiting.front() <= seen) {
+                delays.push_back(static_cast<int>(elapsed_ticks_ - waiting.front()));
+                waiting.pop_front();
+            }
+        };
+        pop_seen(presser.waiting_own, presser.seen[player], presser.metrics.own_delays);
+        pop_seen(presser.waiting_opponent, players_[1 - player].seen[player],
+                 presser.metrics.opponent_delays);
+    }
+}
+
+// The client sends the keys held now at every tick, changed or not, with the
+// ones of its previous ticks: a lost packet is made up for by the next one.
+void Session::send_keys(int player, sim::PlayerInput pressed) {
+    Player& client = players_[player];
+    const sim::PlayerInput previous =
+        client.pressed.empty() ? sim::PlayerInput{} : client.pressed.back();
+    if (pressed != previous) {
+        client.waiting_own.push_back(elapsed_ticks_);
+        client.waiting_opponent.push_back(elapsed_ticks_);
+    }
+    client.pressed.push_back(pressed);
+    protocol::InputMessage& message = client.sent;
+    for (int i = protocol::kInputHistory - 1; i > 0; --i) {
+        message.inputs[i] = message.inputs[i - 1];
+    }
+    message.inputs[0] = pressed;
+    message.tick = elapsed_ticks_;
+    message.count = static_cast<std::uint8_t>(
+        std::min<std::uint32_t>(elapsed_ticks_, protocol::kInputHistory));
+    networks_[player].endpoint(kClient).send(protocol::encode(message));
+}
+
+void Session::run_server() {
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        net::Transport& endpoint = networks_[player].endpoint(kServer);
+        while (const auto packet = endpoint.receive()) {
+            if (const auto message = protocol::decode_input(*packet)) {
+                server_.receive(player, *message);
+            }
+        }
+    }
+    const auto bytes = protocol::encode(server_.tick());
+    for (net::SimulatedNetwork& network : networks_) {
+        network.endpoint(kServer).send(bytes);
+    }
+}
+
+void Session::receive_states(int player) {
+    std::vector<protocol::StateMessage> received;
+    net::Transport& endpoint = networks_[player].endpoint(kClient);
+    while (const auto packet = endpoint.receive()) {
+        if (auto message = protocol::decode_state(*packet)) {
+            received.push_back(*message);
+        }
+    }
+    clients_[player]->update(elapsed_ticks_, players_[player].pressed.back(), received);
+}
+
+// A key change counts as seen once the screen shows a player as they were
+// after the input of that tick or a later one, and that input is the one
+// pressed: when an input came too late, the server played a copy of the
+// previous one instead.
+void Session::measure_delays(int viewer) {
+    const Screen& screen = clients_[viewer]->screen();
+    Player& player = players_[viewer];
+    for (int shown = 0; shown < sim::kPlayerCount; ++shown) {
+        const std::uint32_t tick = screen.input_ticks[shown];
+        if (tick != 0 && tick <= players_[shown].pressed.size() &&
+            screen.inputs[shown] == players_[shown].pressed[tick - 1]) {
+            player.seen[shown] = std::max(player.seen[shown], tick);
+        }
+    }
+}
+
+void Session::measure_screen(int viewer) {
+    const int opponent = 1 - viewer;
+    const Screen& now = clients_[viewer]->screen();
+    Player& player = players_[viewer];
+    const sim::State& before = player.last_screen.state;
+    const sim::State& after = now.state;
+    PlayerMetrics& metrics = player.metrics;
+
+    static const sim::State kStart = sim::initial_state();
+    for (int shown = 0; shown < sim::kPlayerCount; ++shown) {
+        const sim::Vec2 from = before.players[shown].position;
+        const sim::Vec2 to = after.players[shown].position;
+        const double moved = distance_in_pixels(from, to);
+        const double limit = 2.0 * sim::kPlayerSpeed / sim::kUnitsPerPixel;
+        if (moved > limit && to != kStart.players[shown].position) {
+            ++(shown == viewer ? metrics.own_jumps : metrics.opponent_jumps);
+        }
+    }
+
+    if (now.times_hit > player.last_times_hit) {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (const sim::Bullet& bullet : before.bullets[opponent]) {
+            if (bullet.active) {
+                nearest = std::min(
+                    nearest, distance_in_pixels(bullet.position, before.players[viewer].position));
+            }
+        }
+        if (std::isinf(nearest)) {
+            ++metrics.hits_without_bullet;
+        } else {
+            metrics.hit_gaps.push_back(nearest);
+        }
+    } else if (now.times_hit < player.last_times_hit) {
+        metrics.undone_hits += player.last_times_hit - now.times_hit;
+    }
+
+    for (int slot = 0; slot < sim::kMaxBulletsPerPlayer; ++slot) {
+        const sim::Bullet& old_bullet = before.bullets[opponent][slot];
+        const sim::Bullet& bullet = after.bullets[opponent][slot];
+        if (bullet.active && (!old_bullet.active || old_bullet.velocity != bullet.velocity)) {
+            metrics.spawn_gaps.push_back(
+                distance_in_pixels(bullet.position, after.players[opponent].position));
+        }
+    }
+
+    player.last_screen = now;
+    player.last_times_hit = now.times_hit;
+}
+
+}  // namespace methods

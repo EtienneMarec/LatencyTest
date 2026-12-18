@@ -5,6 +5,7 @@ add_executable(latency_tests
     naive_test.cpp
     options_test.cpp
     network_test.cpp
+    prediction_test.cpp
     replay_test.cpp
     server_test.cpp
     sim_test.cpp

@@ -11,7 +11,7 @@
 #include "app/tick_clock.hpp"
 #include "bots/random_inputs.hpp"
 #include "cli/options.hpp"
-#include "methods/naive.hpp"
+#include "methods/session.hpp"
 #include "replay/replay.hpp"
 #include "sim/sim.hpp"
 
@@ -65,7 +65,7 @@ Vector2 pixels(sim::Vec2 v) {
 
 // Draws what this player sees, plus hollow circles where the players really are
 // on the server: the gap between the two is the latency.
-void draw_view(const methods::Naive& game, int viewer, bool finished) {
+void draw_view(const methods::Session& game, int viewer, bool finished) {
     constexpr Color kColors[sim::kPlayerCount] = {BLUE, RED};
     const sim::State& seen = game.screen(viewer);
     const sim::State& real = game.server_state();
@@ -95,8 +95,14 @@ void draw_view(const methods::Naive& game, int viewer, bool finished) {
     DrawText(TextFormat("%s's screen", kPlayerNames[viewer]), 12, 10, 24, kColors[viewer]);
     DrawText(TextFormat("%d - %d", seen.players[0].score, seen.players[1].score),
              kArenaWidth / 2 - 30, 10, 30, DARKGRAY);
-    DrawText(TextFormat("tick %u, %u behind", seen.tick, real.tick - seen.tick), 12,
-             kArenaHeight - 32, 24, GRAY);
+    // Ticks ahead of the server (+) or behind it (-).
+    const methods::Screen& view = game.view(viewer);
+    const auto from_server = [&](std::uint32_t tick) {
+        return static_cast<long long>(tick) - static_cast<long long>(real.tick);
+    };
+    DrawText(TextFormat("ticks from the server: you %+lld, opponent %+lld",
+                        from_server(view.state.tick), from_server(view.opponent_tick)),
+             12, kArenaHeight - 32, 24, GRAY);
     if (finished) {
         DrawText("end", kArenaWidth / 2 - 20, kArenaHeight / 2, 30, DARKGRAY);
     }
@@ -110,20 +116,20 @@ double milliseconds(int ticks) {
 
 // Delay between a key and the screen: the last one and the mean so far.
 const char* delay_text(const methods::PlayerMetrics& metrics) {
-    if (metrics.delays.empty()) {
+    if (metrics.own_delays.empty()) {
         return "key to screen: nothing measured yet";
     }
     double total = 0.0;
-    for (const int delay : metrics.delays) {
+    for (const int delay : metrics.own_delays) {
         total += milliseconds(delay);
     }
     return TextFormat("key to screen: last %.0f ms, mean %.0f ms over %zu changes",
-                      milliseconds(metrics.delays.back()),
-                      total / static_cast<double>(metrics.delays.size()),
-                      metrics.delays.size());
+                      milliseconds(metrics.own_delays.back()),
+                      total / static_cast<double>(metrics.own_delays.size()),
+                      metrics.own_delays.size());
 }
 
-void draw(const methods::Naive& game, const cli::Options& options, bool finished) {
+void draw(const methods::Session& game, const cli::Options& options, bool finished) {
     ClearBackground(DARKGRAY);
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         draw_view(game, player, finished);
@@ -216,7 +222,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    methods::Naive game(arguments->network.conditions, arguments->network.seed,
+    methods::Session game(arguments->network.conditions, arguments->network.seed,
                        arguments->network.settings);
     const auto finished = [&] {
         return mode == Mode::kSmoke ? game.elapsed_ticks() >= kSmokeTicks

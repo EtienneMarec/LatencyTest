@@ -42,6 +42,16 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             ok = parse(text, UINT64_MAX, options.seed);
         } else if (name == "--buffer") {
             ok = parse(text, 60, options.settings.buffer_ticks);
+        } else if (name == "--interp") {
+            ok = parse(text, 60, options.settings.interpolation_ticks);
+        } else if (name == "--method") {
+            ok = text == "naive" || text == "prediction";
+            options.settings.method =
+                text == "naive" ? methods::Method::kNaive : methods::Method::kPrediction;
+        } else if (name == "--bullets") {
+            ok = text == "own" || text == "all";
+            options.settings.bullets =
+                text == "all" ? methods::BulletView::kAllPredicted : methods::BulletView::kOwnPredicted;
         }
         if (!ok) {
             return std::nullopt;

@@ -1,0 +1,55 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "protocol/messages.hpp"
+#include "sim/sim.hpp"
+
+namespace methods {
+
+// What one player sees during one tick.
+struct Screen {
+    // With prediction, the player's own circle is at state.tick, and the
+    // opponent at opponent_tick, in the past.
+    sim::State state = sim::initial_state();
+    std::uint32_t opponent_tick = 0;
+    // For each player, the client tick of the newest input that what is shown
+    // of them comes from, and that input. Used to measure delays only.
+    std::array<std::uint32_t, sim::kPlayerCount> input_ticks{};
+    sim::Inputs inputs{};
+    // How many times the viewer has been hit, as far as the state their own
+    // circle comes from knows. Used to measure hits only.
+    std::uint16_t times_hit = 0;
+};
+
+struct ClientMetrics {
+    // Prediction: for each correction, how far the player's own circle moved
+    // from where it would have been without news from the server, in pixels.
+    std::vector<double> corrections;
+    // Prediction: ticks where the opponent was not shown at the next tick,
+    // because no state for that tick had arrived yet.
+    int opponent_holds = 0;
+    // Prediction: ticks where the opponent was shown between two states
+    // received, because the state of that tick was lost or late.
+    int opponent_interpolated = 0;
+};
+
+// The part of a method that runs on a player's machine, after its keys have
+// been sent: it turns what arrived from the server into a screen.
+class Client {
+public:
+    virtual ~Client() = default;
+
+    // Called once per tick, with the keys pressed during this client tick
+    // and the state messages that arrived, in arrival order.
+    virtual void update(std::uint32_t tick, sim::PlayerInput pressed,
+                        std::span<const protocol::StateMessage> received) = 0;
+
+    [[nodiscard]] virtual const Screen& screen() const = 0;
+    [[nodiscard]] virtual const ClientMetrics& metrics() const = 0;
+};
+
+}  // namespace methods
