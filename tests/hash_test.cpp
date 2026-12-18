@@ -23,6 +23,7 @@ TEST_CASE("every field changes the hash") {
     add([](State& s) { s.rules.weapon = Weapon::kHitscan; });
     add([](State& s) { s.rules.arena = Arena::kWalls; });
     add([](State& s) { ++s.tick; });
+    add([](State& s) { ++s.round; });
     for (std::size_t p = 0; p < kPlayerCount; ++p) {
         add([p](State& s) { ++s.players[p].position.x; });
         add([p](State& s) { ++s.players[p].position.y; });

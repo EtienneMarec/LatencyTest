@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "bots/random_inputs.hpp"
 #include "sim/sim.hpp"
 
 using namespace sim;
@@ -166,6 +167,7 @@ TEST_CASE("a hit scores one point and restarts the round") {
     CHECK(ticks == 1 + 58);
     State expected = initial_state();
     expected.tick = state.tick;
+    expected.round = 1;
     expected.players[0].score = 1;
     CHECK(state == expected);
 }
@@ -187,24 +189,22 @@ TEST_CASE("simultaneous hits score for both players") {
 }
 
 TEST_CASE("neither seat has an advantage") {
-    // The mirrored inputs must give the mirrored game, at every tick.
-    State game = initial_state();
-    State mirrored = mirror(game);
-    REQUIRE(game == mirrored);
-    int first = 0;
-    int second = 0;
-    for (int i = 0; i < 2000; ++i) {
-        if (i % 11 == 0) {
-            first = (i * 7 / 11) % 32;
+    // The mirrored inputs must give the mirrored game, at every tick, in the
+    // open and among the walls of kWalls, which is its own mirror image.
+    for (const Arena arena : {Arena::kOpen, Arena::kWalls}) {
+        CAPTURE(arena);
+        State game = initial_state({.weapon = Weapon::kBullets, .arena = arena});
+        State mirrored = mirror(game);
+        REQUIRE(game == mirrored);
+        bots::RandomInputs bots(2026);
+        for (int i = 0; i < 20'000; ++i) {
+            const Inputs inputs = bots.next();
+            game = step(game, inputs);
+            mirrored = step(mirrored, hold(mirror(inputs[1].buttons), mirror(inputs[0].buttons)));
+            REQUIRE(mirrored == mirror(game));
         }
-        if (i % 17 == 0) {
-            second = (i * 13 / 17) % 32;
-        }
-        game = step(game, hold(first, second));
-        mirrored = step(mirrored, hold(mirror(second), mirror(first)));
-        REQUIRE(mirrored == mirror(game));
+        CHECK(game.players[0].score + game.players[1].score > 0);
     }
-    CHECK(game.players[0].score + game.players[1].score > 0);
 }
 
 TEST_CASE("the match lasts 60 seconds") {
@@ -225,4 +225,78 @@ TEST_CASE("the rules stay the same for the whole match, new rounds included") {
     }
     REQUIRE(state.players[0].score == 1);
     CHECK(state.rules == rules);
+}
+
+TEST_CASE("every arena starts both players in the open, facing somewhere") {
+    for (int arena = 0; arena < kArenaCount; ++arena) {
+        for (std::uint16_t round = 0; round < 2; ++round) {
+            CAPTURE(arena);
+            CAPTURE(round);
+            const State state =
+                start_round({.weapon = Weapon::kBullets, .arena = Arena(arena)}, round);
+            CHECK(state.round == round);
+            for (const Player& player : state.players) {
+                CHECK_FALSE(overlaps_wall(player.position, kPlayerRadius, Arena(arena)));
+                CHECK(player.facing != Vec2{});
+            }
+        }
+    }
+}
+
+TEST_CASE("a player stops at a wall, and slides along it") {
+    // Blue starts at x = 240 px, y = 270 px; the centre pillar of kWalls spans
+    // x = 450 to 510 px and y = 200 to 340 px.
+    const State start = initial_state({.weapon = Weapon::kBullets, .arena = Arena::kWalls});
+    State state = run(start, hold(kRight), 100);
+    const std::int32_t stopped = state.players[0].position.x;
+    CHECK(stopped < 450 * kUnitsPerPixel - kPlayerRadius + 1);
+    CHECK(stopped > 450 * kUnitsPerPixel - kPlayerRadius - kPlayerSpeed);
+    CHECK(state.players[0].position.y == start.players[0].position.y);
+    CHECK_FALSE(overlaps_wall(state.players[0].position, kPlayerRadius, Arena::kWalls));
+
+    // Pushing into the wall and up: x stays, y moves, until past the corner.
+    state = run(state, hold(kRight | kUp), 10);
+    CHECK(state.players[0].position.x == stopped);
+    CHECK(state.players[0].position.y < start.players[0].position.y);
+    state = run(state, hold(kRight | kUp), 60);
+    CHECK(state.players[0].position.x > stopped);  // Past the corner, free again.
+}
+
+TEST_CASE("slow bullets stop at walls") {
+    // Blue fires right, at the centre pillar between the two players.
+    State state = initial_state({.weapon = Weapon::kBullets, .arena = Arena::kWalls});
+    state = step(state, hold(kFire));
+    REQUIRE(bullets_in_flight(state, 0) == 1);
+    state = run(state, hold(0), 40);  // 210 px to the pillar at 8 px a tick.
+    CHECK(bullets_in_flight(state, 0) == 0);
+    CHECK(state.bullets[0] == Bullets{});
+    CHECK(state.players[1].score == 0);
+    CHECK(state.players[0].score == 0);
+}
+
+TEST_CASE("in the duel arenas, the roles swap every round") {
+    for (const Arena arena : {Arena::kPeek, Arena::kCrossing}) {
+        CAPTURE(arena);
+        CHECK(mover(arena, 0) == 0);
+        CHECK(mover(arena, 1) == 1);
+        CHECK(mover(arena, 2) == 0);
+        const Rules rules{.weapon = Weapon::kBullets, .arena = arena};
+        const State even = start_round(rules, 0);
+        const State odd = start_round(rules, 1);
+        CHECK(odd.players[0] == even.players[1]);
+        CHECK(odd.players[1] == even.players[0]);
+        CHECK(initial_state(rules) == even);
+    }
+    CHECK(mover(Arena::kOpen, 1) == 0);
+    CHECK(mover(Arena::kWalls, 1) == 0);
+}
+
+TEST_CASE("a hit starts the next round") {
+    State state = initial_state();
+    while (state.players[0].score == 0 && state.tick < 200) {
+        state = step(state, hold(kFire));
+    }
+    REQUIRE(state.players[0].score == 1);
+    CHECK(state.round == 1);
+    CHECK(state.players[0].position == start_round({}, 1).players[0].position);
 }

@@ -18,8 +18,8 @@ TEST_CASE("a state survives a trip through bytes, for a whole game") {
         state = sim::step(state, bots.next());
     }
     // Well under the ~1200 bytes that fit in one internet packet.
-    CHECK(largest > 34);
-    CHECK(largest <= 290);
+    CHECK(largest > 36);
+    CHECK(largest <= 292);
 }
 
 TEST_CASE("the rules travel with the state") {

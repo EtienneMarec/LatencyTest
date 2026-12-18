@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 
 namespace sim {
@@ -122,6 +123,7 @@ using Bullets = std::array<Bullet, kMaxBulletsPerPlayer>;
 struct State {
     Rules rules{};
     std::uint32_t tick = 0;
+    std::uint16_t round = 0;  // Rounds finished so far: each hit, or trade, ends one.
     std::array<Player, kPlayerCount> players;
     std::array<Bullets, kPlayerCount> bullets;  // Indexed by shooter.
 
@@ -131,9 +133,36 @@ struct State {
 // Rollback will copy states many times per frame: no pointers, no allocation.
 static_assert(std::is_trivially_copyable_v<State>);
 
+// --- Arenas ------------------------------------------------------------------
+
+// An axis-aligned wall, in units: left <= x <= right, top <= y <= bottom.
+struct Rect {
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t right = 0;
+    std::int32_t bottom = 0;
+};
+
+// The walls of an arena. Players cannot enter them, slow bullets stop at them
+// and the instant shot does not go through them.
+[[nodiscard]] std::span<const Rect> walls(Arena arena);
+
+// Whether a circle overlaps a wall (touching is not overlapping).
+[[nodiscard]] bool overlaps_wall(Vec2 center, std::int32_t radius, Arena arena);
+
+// In kPeek and kCrossing the players have different roles: one moves (peeks
+// out, or runs across), the other holds still and waits. They swap every
+// round, so that each seat plays each role half the time. In kOpen and kWalls
+// both play the same part and this is always player 0.
+[[nodiscard]] int mover(Arena arena, std::uint16_t round);
+
 // --- Functions ---------------------------------------------------------------
 
-// The state of a new match, and of every new round: each hit starts one.
+// The state at the start of a round: each hit, or trade, starts the next one.
+// Scores and tick are left at zero for the caller to fill in.
+[[nodiscard]] State start_round(Rules rules, std::uint16_t round);
+
+// The state of a new match: the start of round 0.
 [[nodiscard]] State initial_state(Rules rules = {});
 
 // Returns the state one tick later. Same arguments, same result, always.
