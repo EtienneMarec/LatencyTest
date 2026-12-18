@@ -555,10 +555,10 @@ What the numbers say:
   times on the sync and 2 on the limit, 35 in all: the clock drift is caught.
   Without sync, the limit catches it instead (33 waits), but Red then runs up
   to 8 ticks ahead: its rollbacks go 8 ticks deep instead of 5 or 6, and its
-  median opponent jump grows from 16 to 28 px. Blue, behind, gets Red's keys
-  before it needs them half of the time: 88 rollbacks instead of 179. Being
-  behind is comfortable for the one behind and costly for the one ahead; the
-  sync keeps the cost even.
+  median opponent jump is 28 px (24 with sync, 14 to 20 with equal clocks).
+  Blue, behind, gets Red's keys before it needs them half of the time: 88
+  rollbacks instead of 179. Being behind is comfortable for the one behind and
+  costly for the one ahead; the sync keeps the cost even.
 - *Longest gap between two loops*: 7.7 to 16.9 ms in these runs, under one
   tick, with Windows' timer set to 1 ms (`timeBeginPeriod`): at the default
   15.6 ms, a 1 ms sleep can last a whole tick. The first match, run by hand
