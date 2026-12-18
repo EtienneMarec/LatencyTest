@@ -34,6 +34,8 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Test: `ctest --preset msvc-debug` (same names); all four must pass
 - Window check: `latency_app --smoke out.png` plays 240 bot ticks, saves the last frame, exits
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
+- UDP proof: `powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1` plays 6 matches
+  between two `latency_peer` processes (about 6 minutes) and compares their hashes
 
 ## Out of scope (remind the user if the work drifts)
 More than 2 players, matchmaking, accounts, encryption, anti-cheat,
