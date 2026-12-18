@@ -5,7 +5,10 @@
 #include <deque>
 #include <vector>
 
+#include "methods/server.hpp"
+#include "methods/settings.hpp"
 #include "net/simulated_network.hpp"
+#include "protocol/messages.hpp"
 #include "sim/sim.hpp"
 #include "util/random.hpp"
 
@@ -15,10 +18,6 @@ struct PlayerMetrics {
     // For each change of keys, the ticks until the player's screen showed a
     // state computed with them. 1 tick = 16.7 ms.
     std::vector<int> delays;
-    // Server ticks played with an old input, because no newer one had arrived.
-    int repeated_inputs = 0;
-    // Inputs the server never used: a newer one arrived first, or none came.
-    int skipped_inputs = 0;
 };
 
 // The naive method. Each client sends its keys to the server, the server plays
@@ -27,7 +26,7 @@ struct PlayerMetrics {
 // trip late.
 class Naive {
 public:
-    Naive(const net::Conditions& conditions, std::uint64_t seed);
+    Naive(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings);
 
     // One tick of time for everyone: clients send the keys held now, the server
     // plays a tick unless the match is over, and the clients receive what has
@@ -35,9 +34,12 @@ public:
     void tick(const sim::Inputs& pressed);
 
     [[nodiscard]] std::uint32_t elapsed_ticks() const { return elapsed_ticks_; }
-    [[nodiscard]] const sim::State& server_state() const { return server_.state; }
+    [[nodiscard]] const sim::State& server_state() const { return server_.state(); }
     // The inputs the server played its last tick with.
-    [[nodiscard]] const sim::Inputs& server_inputs() const { return server_.inputs; }
+    [[nodiscard]] const sim::Inputs& server_inputs() const { return server_.inputs(); }
+    [[nodiscard]] const ServerMetrics& server_metrics(int player) const {
+        return server_.metrics(player);
+    }
     [[nodiscard]] const sim::State& screen(int player) const { return clients_[player].screen; }
     [[nodiscard]] const PlayerMetrics& metrics(int player) const {
         return clients_[player].metrics;
@@ -54,22 +56,19 @@ public:
     }
 
 private:
-    Naive(const net::Conditions& conditions, util::Random seeds);
+    Naive(const net::Conditions& conditions, util::Random seeds, const Settings& settings);
 
     // Machine numbers on each player's network.
     static constexpr int kServer = 0;
     static constexpr int kClient = 1;
 
-    struct Server {
-        sim::State state = sim::initial_state();
-        sim::Inputs inputs{};
-        std::array<std::uint32_t, sim::kPlayerCount> input_ticks{};
-    };
-
     struct Client {
         sim::State screen = sim::initial_state();
-        sim::PlayerInput last_pressed;
-        std::uint32_t acknowledged = 0;  // Newest of our inputs used by the server.
+        protocol::InputMessage sent;  // The last one: its inputs are the history.
+        // Every key pressed, by client tick minus one. For measuring only.
+        std::vector<sim::PlayerInput> pressed;
+        // Newest client tick whose keys are on screen as they were pressed.
+        std::uint32_t on_screen = 0;
         std::deque<std::uint32_t> waiting_changes;  // Ticks of key changes.
         PlayerMetrics metrics;
     };

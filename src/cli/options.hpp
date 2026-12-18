@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 
+#include "methods/settings.hpp"
 #include "net/simulated_network.hpp"
 
 namespace cli {
@@ -11,6 +12,7 @@ namespace cli {
 struct Options {
     net::Conditions conditions = net::kTargetConditions;
     std::uint64_t seed = 1;
+    methods::Settings settings;
 };
 
 inline constexpr const char* kUsage =
@@ -20,7 +22,8 @@ inline constexpr const char* kUsage =
     "  --loss 5         percentage of packets lost\n"
     "  --duplicate 1    percentage of packets received twice\n"
     "  --reorder 1      percentage of packets held back 50 ms\n"
-    "  --seed 1         same seed, same luck\n";
+    "  --seed 1         same seed, same luck\n"
+    "  --buffer 2       ticks the server keeps inputs before playing them\n";
 
 // Reads "--name value" pairs. Returns nothing if any of them is wrong.
 [[nodiscard]] std::optional<Options> parse_options(std::span<const char* const> arguments);

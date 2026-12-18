@@ -216,7 +216,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    methods::Naive game(arguments->network.conditions, arguments->network.seed);
+    methods::Naive game(arguments->network.conditions, arguments->network.seed,
+                       arguments->network.settings);
     const auto finished = [&] {
         return mode == Mode::kSmoke ? game.elapsed_ticks() >= kSmokeTicks
                                     : sim::match_over(game.server_state());

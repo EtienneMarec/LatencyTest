@@ -27,15 +27,16 @@ double milliseconds(double ticks) {
 }
 
 // The delay with no jitter and no loss: each way, the packet waits for the
-// first tick after it lands, so each one way trip is rounded up to whole ticks.
-double expected_ms(const net::Conditions& conditions) {
+// first tick after it lands, so each one way trip is rounded up to whole ticks;
+// then the server keeps the input for its buffer.
+double expected_ms(const cli::Options& options) {
     const long long one_way_ticks =
-        (conditions.latency.count() * sim::kTicksPerSecond + 999'999) / 1'000'000;
-    return milliseconds(static_cast<double>(2 * one_way_ticks));
+        (options.conditions.latency.count() * sim::kTicksPerSecond + 999'999) / 1'000'000;
+    return milliseconds(static_cast<double>(2 * one_way_ticks + options.settings.buffer_ticks));
 }
 
 void play(const cli::Options& options) {
-    methods::Naive game(options.conditions, options.seed);
+    methods::Naive game(options.conditions, options.seed, options.settings);
     bots::RandomInputs bots(kBotSeed);
     sim::Inputs pressed{};
     while (!sim::match_over(game.server_state())) {
@@ -47,14 +48,12 @@ void play(const cli::Options& options) {
     }
 
     std::vector<int> delays;
-    int repeated = 0;
-    int skipped = 0;
+    int missing = 0;
     std::size_t unmeasured = 0;
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         const methods::PlayerMetrics& metrics = game.metrics(player);
         delays.insert(delays.end(), metrics.delays.begin(), metrics.delays.end());
-        repeated += metrics.repeated_inputs;
-        skipped += metrics.skipped_inputs;
+        missing += game.server_metrics(player).missing_inputs;
         unmeasured += game.unmeasured_changes(player);
     }
     std::ranges::sort(delays);
@@ -66,12 +65,13 @@ void play(const cli::Options& options) {
         total += milliseconds(delay);
     }
     const net::Conditions& c = options.conditions;
-    std::printf("%.0f,%.0f,%d,%llu,%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d\n",
+    std::printf("%.0f,%.0f,%d,%llu,%d,%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d\n",
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0,
                 static_cast<double>(c.jitter.count()) / 1000.0, c.loss_percent,
-                static_cast<unsigned long long>(options.seed), delays.size(), unmeasured,
-                expected_ms(c), at(0.0), at(0.5), total / static_cast<double>(delays.size()),
-                at(0.95), at(1.0), repeated, skipped);
+                static_cast<unsigned long long>(options.seed), options.settings.buffer_ticks,
+                delays.size(), unmeasured,
+                expected_ms(options), at(0.0), at(0.5), total / static_cast<double>(delays.size()),
+                at(0.95), at(1.0), missing);
 }
 
 }  // namespace
@@ -90,8 +90,8 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    std::printf("rtt_ms,jitter_ms,loss_percent,seed,changes,unmeasured,expected_ms,"
-                "min_ms,median_ms,mean_ms,p95_ms,max_ms,repeated_inputs,skipped_inputs\n");
+    std::printf("rtt_ms,jitter_ms,loss_percent,seed,buffer_ticks,changes,unmeasured,expected_ms,"
+                "min_ms,median_ms,mean_ms,p95_ms,max_ms,missing_inputs\n");
     if (!sweep) {
         play(*options);
         return 0;

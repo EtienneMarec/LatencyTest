@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 #include "bots/random_inputs.hpp"
@@ -16,10 +17,13 @@ net::Conditions round_trip(int milliseconds) {
     return {.latency = std::chrono::microseconds(milliseconds * 500)};
 }
 
+// No server buffer: the delay is the network's alone.
+constexpr methods::Settings kNoBuffer{.buffer_ticks = 0};
+
 }  // namespace
 
 TEST_CASE("on a perfect network, the naive method is a local game") {
-    methods::Naive game({}, 1);
+    methods::Naive game({}, 1, kNoBuffer);
     bots::RandomInputs bots(1);
     sim::State local = sim::initial_state();
     for (int i = 0; i < 600; ++i) {
@@ -34,8 +38,7 @@ TEST_CASE("on a perfect network, the naive method is a local game") {
     for (const int delay : game.metrics(0).delays) {
         CHECK(delay == 0);
     }
-    CHECK(game.metrics(0).repeated_inputs == 0);
-    CHECK(game.metrics(0).skipped_inputs == 0);
+    CHECK(game.server_metrics(0).missing_inputs == 0);
 }
 
 TEST_CASE("the delay follows the round trip") {
@@ -48,7 +51,7 @@ TEST_CASE("the delay follows the round trip") {
     } cases[] = {{0, 0}, {50, 4}, {100, 6}, {150, 10}, {200, 12}, {300, 18}, {500, 30}};
     for (const auto& expected : cases) {
         CAPTURE(expected.round_trip_ms);
-        methods::Naive game(round_trip(expected.round_trip_ms), 1);
+        methods::Naive game(round_trip(expected.round_trip_ms), 1, kNoBuffer);
         bots::RandomInputs bots(2);
         for (int i = 0; i < 1200; ++i) {
             game.tick(bots.next());
@@ -62,7 +65,7 @@ TEST_CASE("the delay follows the round trip") {
 }
 
 TEST_CASE("the measured delay is when the character starts moving on screen") {
-    methods::Naive game(round_trip(150), 1);
+    methods::Naive game(round_trip(150), 1, kNoBuffer);
     std::int32_t start_x = 0;
     int moved_at = 0;
     for (int tick = 1; tick <= 100 && moved_at == 0; ++tick) {
@@ -80,8 +83,22 @@ TEST_CASE("the measured delay is when the character starts moving on screen") {
     CHECK(moved_at - 31 == 10);
 }
 
+TEST_CASE("the server buffer adds its length to the delay") {
+    for (int buffer = 0; buffer <= 4; ++buffer) {
+        CAPTURE(buffer);
+        methods::Naive game(round_trip(150), 1, {.buffer_ticks = buffer});
+        bots::RandomInputs bots(2);
+        for (int i = 0; i < 1200; ++i) {
+            game.tick(bots.next());
+        }
+        const auto& delays = game.metrics(0).delays;
+        REQUIRE(delays.size() > 40);
+        CHECK(std::ranges::all_of(delays, [&](int d) { return d == 10 + buffer; }));
+    }
+}
+
 TEST_CASE("at the target conditions, every key change is measured") {
-    methods::Naive game(net::kTargetConditions, 4);
+    methods::Naive game(net::kTargetConditions, 4, {.buffer_ticks = 2});
     bots::RandomInputs bots(4);
     for (int i = 0; i < 3000; ++i) {
         game.tick(bots.next());
@@ -99,18 +116,31 @@ TEST_CASE("at the target conditions, every key change is measured") {
         REQUIRE(delays.size() > 100);
         std::ranges::sort(delays);
         // Each way takes 75 ms +/- 10 ms, so at least 65 ms: 4 whole ticks.
-        CHECK(delays.front() >= 8);
-        CHECK(delays[delays.size() / 2] >= 10);
-        CHECK(delays[delays.size() / 2] <= 11);
+        // The buffer adds 2 ticks to what the first input took.
+        CHECK(delays.front() >= 10);
+        CHECK(delays[delays.size() / 2] >= 11);
+        CHECK(delays[delays.size() / 2] <= 13);
         CHECK(delays.back() <= 20);
-        // Losses and jitter happened, and the server coped.
-        CHECK(metrics.repeated_inputs > 50);
-        CHECK(metrics.skipped_inputs > 50);
+        // Losses happened, and the history in each packet made up for them.
+        CHECK(game.stats_to_server(player).lost > 50);
+        CHECK(game.server_metrics(player).missing_inputs < 10);
     }
 }
 
+TEST_CASE("without a buffer, jitter makes the server miss inputs, and the screen shows it") {
+    methods::Naive game(net::kTargetConditions, 1, kNoBuffer);
+    bots::RandomInputs bots(1);
+    for (int i = 0; i < 3000; ++i) {
+        game.tick(bots.next());
+    }
+    CHECK(game.server_metrics(0).missing_inputs > 500);
+    std::vector<int> delays = game.metrics(0).delays;
+    REQUIRE(!delays.empty());
+    CHECK(std::ranges::max(delays) > 30);
+}
+
 TEST_CASE("screens never go back in time, and end on the server's state") {
-    methods::Naive game(net::kTargetConditions, 5);
+    methods::Naive game(net::kTargetConditions, 5, {});
     bots::RandomInputs bots(5);
     std::uint32_t shown = 0;
     for (int i = 0; i < 3700; ++i) {
@@ -125,13 +155,15 @@ TEST_CASE("screens never go back in time, and end on the server's state") {
 
 TEST_CASE("same seed, same game") {
     const auto play = [](std::uint64_t seed) {
-        methods::Naive game(net::kTargetConditions, seed);
+        methods::Naive game(net::kTargetConditions, seed, {});
         bots::RandomInputs bots(6);
         for (int i = 0; i < 2000; ++i) {
             game.tick(bots.next());
         }
-        return sim::hash_state(game.server_state());
+        return std::pair{sim::hash_state(game.server_state()), game.stats_to_server(0)};
     };
     CHECK(play(6) == play(6));
-    CHECK(play(6) != play(7));
+    // Other luck on the network. The game itself may stay the same: with a
+    // buffer, the server plays the same inputs whatever the luck.
+    CHECK(play(6).second != play(7).second);
 }

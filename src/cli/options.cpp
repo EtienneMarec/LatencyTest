@@ -40,6 +40,8 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             ok = parse(text, 100, options.conditions.reorder_percent);
         } else if (name == "--seed") {
             ok = parse(text, UINT64_MAX, options.seed);
+        } else if (name == "--buffer") {
+            ok = parse(text, 60, options.settings.buffer_ticks);
         }
         if (!ok) {
             return std::nullopt;
