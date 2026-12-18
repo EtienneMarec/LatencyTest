@@ -224,6 +224,23 @@ TEST_CASE("with the default settings, rollback ends on the same state at the tar
     }
 }
 
+TEST_CASE("replaying for a benchmark leaves the present as it was") {
+    methods::Session game({}, 1, rollback(0));
+    bots::RandomInputs bots(3);
+    for (int i = 0; i < 200; ++i) {
+        game.tick(bots.next());
+    }
+    methods::RollbackPeer peer = game.peer(0);
+    const sim::State before = peer.state();
+    const std::vector<std::uint64_t> hashes = peer.confirmed_hashes();
+    for (int depth = 1; depth <= 8; ++depth) {
+        peer.replay_for_benchmark(depth);
+        REQUIRE(peer.state() == before);
+    }
+    CHECK(peer.confirmed_hashes() == hashes);
+    CHECK(peer.metrics().rollbacks.size() == game.peer(0).metrics().rollbacks.size());
+}
+
 namespace {
 std::int64_t fake_clock() {
     static std::int64_t now = 0;

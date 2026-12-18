@@ -69,6 +69,11 @@ public:
     // the following ticks again from it. The tick after it is the first one
     // that differs between the peers.
     void inject_desync_for_test();
+    // For measuring the cost of a rollback: plays the last `ticks` ticks again
+    // from the state kept before them, with the same keys, as a rollback does.
+    // The present does not change. At most rollback_limit ticks, and no more
+    // than have been played.
+    void replay_for_benchmark(int ticks);
 
 private:
     // States kept for going back. Rollback goes back at most rollback_limit

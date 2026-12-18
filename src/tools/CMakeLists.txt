@@ -13,3 +13,7 @@ target_link_libraries(latency_delay_tool PRIVATE
 add_executable(latency_peer peer_tool.cpp)
 target_link_libraries(latency_peer PRIVATE
     latency_bots latency_cli latency_online latency_warnings winmm)
+
+add_executable(latency_bench bench_tool.cpp)
+target_link_libraries(latency_bench PRIVATE
+    latency_bots latency_methods latency_sim latency_warnings)

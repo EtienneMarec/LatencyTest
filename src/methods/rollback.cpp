@@ -228,4 +228,9 @@ void RollbackPeer::inject_desync_for_test() {
     play_again_from(confirmed_ + 1);
 }
 
+void RollbackPeer::replay_for_benchmark(int ticks) {
+    assert(ticks >= 1 && static_cast<std::uint32_t>(ticks) <= state_.tick);
+    play_again_from(state_.tick - static_cast<std::uint32_t>(ticks) + 1);
+}
+
 }  // namespace methods
