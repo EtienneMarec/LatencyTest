@@ -26,6 +26,8 @@ struct Screen {
     // For each player, the rounds played in the state their circle comes
     // from. Used to tell a new round from a jump.
     std::array<int, sim::kPlayerCount> rounds{};
+    // The round counter of the state the viewer's own circle comes from.
+    std::uint16_t own_round = 0;
 };
 
 // Rounds played so far: each hit starts a new one.

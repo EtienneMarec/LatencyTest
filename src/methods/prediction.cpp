@@ -189,6 +189,7 @@ void PredictionClient::compose(std::uint32_t tick, sim::PlayerInput pressed) {
     screen.input_ticks[opponent_] = past.input_ticks[opponent_];
     screen.inputs[opponent_] = past.inputs[opponent_];
     screen.times_hit = predicted_.players[opponent_].score;
+    screen.own_round = predicted_.round;
     screen_ = screen;
 }
 

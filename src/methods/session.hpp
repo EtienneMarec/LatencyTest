@@ -39,6 +39,29 @@ struct PlayerMetrics {
     // For each opponent bullet that appeared, its distance to the opponent's
     // circle, in pixels. A bullet starts at the centre of its shooter.
     std::vector<double> spawn_gaps;
+
+    // This player's instant shots, judged in the real game. A shot was seen on
+    // target if, on the frame this player's screen showed when they pressed,
+    // the ray from their circle along their aim met the opponent's circle.
+    int shots = 0;
+    int shots_hit = 0;
+    int shots_seen_hit = 0;
+    int seen_refused = 0;    // Seen on target, but missed.
+    int unseen_given = 0;    // Seen off target, but hit.
+    int shots_unjudged = 0;  // Pressed on a frame of an earlier round.
+
+    // Hits on this player as their screen shows them, and those with the
+    // whole circle hidden from the shooter by a wall, both as shown on the
+    // frame before. For those, how many ticks they had been hidden. A hit a
+    // rollback adds to a round the screen already left is not judged.
+    int hits_taken = 0;
+    int hits_behind_cover = 0;
+    std::vector<int> cover_ticks;
+
+    // Rounds of the real game by this player's role (sim::mover): [0] moving,
+    // [1] holding. In arenas without roles, player 0 counts as moving.
+    std::array<int, 2> rounds{};
+    std::array<int, 2> rounds_won{};
 };
 
 // Two players and the networks between them, run tick by tick with the method
@@ -136,6 +159,12 @@ private:
 
     [[nodiscard]] bool rollback() const { return settings_.method == Method::kRollback; }
 
+    struct Frame {
+        sim::Vec2 own;
+        sim::Vec2 opponent;
+        std::uint16_t round;
+    };
+
     struct Player {
         protocol::InputMessage sent;  // The last one: its inputs are the history.
         // Every key pressed, by client tick minus one. For measuring only.
@@ -153,6 +182,9 @@ private:
         std::uint32_t newest_played = 0;
         Screen last_screen;  // The screen of the tick before.
         int last_times_hit = 0;
+        // What the screen showed at the end of each tick, the start at 0.
+        std::vector<Frame> frames;
+        int hidden_ticks = 0;  // Ticks this player has been hidden so far.
         PlayerMetrics metrics;
     };
 
@@ -165,6 +197,11 @@ private:
     [[nodiscard]] std::uint32_t client_tick(int player, std::uint32_t shown_tick) const;
     void measure_delays(int viewer);
     void measure_screen(int viewer);
+    void record_frame(int viewer);
+    // One tick of the real game, from `before` to `after`, played with the
+    // keys each player pressed at client_ticks[i] (0: none).
+    void judge_real_tick(const sim::State& before, const sim::State& after,
+                         const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks);
     [[nodiscard]] std::int64_t read_clock() const { return clock_ != nullptr ? clock_() : 0; }
     void record_work(int machine, std::int64_t nanoseconds, int replayed_ticks = 0);
 

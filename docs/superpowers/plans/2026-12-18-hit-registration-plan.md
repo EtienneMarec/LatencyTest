@@ -142,6 +142,12 @@ These settle details the design left open; the design is updated to match.
   cover; 30/200 ms on `kCrossing`: the low-ping shooter's hits are given and
   the high-ping one's are refused more often (the numbers go in the journal,
   the test only checks the direction).
+  *Amended:* on `kCrossing` a 200 ms shooter never hits the runner, so the
+  match stays in its first round and the 30 ms player barely shoots; and with
+  prediction the claim is false on `kPeek` (a target standing still is where
+  it was shown). The tests check what was measured: naive on `kPeek`, the
+  high-ping shooter refused more; prediction at 200 ms, refused on
+  `kCrossing` (moving target), given on `kPeek` (still target).
 
 ### Task 10: tool, proof, journal
 

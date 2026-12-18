@@ -31,6 +31,26 @@ std::unique_ptr<RollbackPeer> make_peer(int player, const Settings& settings) {
     return std::make_unique<RollbackPeer>(player, settings);
 }
 
+// The whole circle hidden from `from` by a wall: its centre and its two sides
+// across the line of sight. Up to a corner cutting between the three.
+bool hidden(sim::Vec2 from, sim::Vec2 circle, sim::Arena arena) {
+    if (sim::clear_line(from, circle, arena)) {
+        return false;
+    }
+    const double dx = static_cast<double>(circle.x) - from.x;
+    const double dy = static_cast<double>(circle.y) - from.y;
+    const double length = std::sqrt(dx * dx + dy * dy);
+    if (length == 0.0) {
+        return false;
+    }
+    // Across the line, one radius each way. Rounded to whole units: for
+    // measuring only.
+    const auto side_x = static_cast<std::int32_t>(std::lround(-dy / length * sim::kPlayerRadius));
+    const auto side_y = static_cast<std::int32_t>(std::lround(dx / length * sim::kPlayerRadius));
+    return !sim::clear_line(from, {circle.x + side_x, circle.y + side_y}, arena) &&
+           !sim::clear_line(from, {circle.x - side_x, circle.y - side_y}, arena);
+}
+
 double distance_in_pixels(sim::Vec2 a, sim::Vec2 b) {
     const double dx = static_cast<double>(a.x) - static_cast<double>(b.x);
     const double dy = static_cast<double>(a.y) - static_cast<double>(b.y);
@@ -66,6 +86,9 @@ Session::Session(const PlayerConditions& conditions, util::Random seeds, const S
             player.newest_played = first;
         }
     }
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        record_frame(player);
+    }
 }
 
 // Within one tick, things happen in this order, so that on a perfect network
@@ -87,9 +110,14 @@ void Session::tick(const sim::Inputs& pressed) {
             send_keys(player, pressed[player]);
             client_work[player] += read_clock() - started;
         }
+        const sim::State before = server_.state();
         const std::int64_t started = read_clock();
         run_server();
         record_work(kServerMachine, read_clock() - started);
+        if (server_.state().tick != before.tick) {
+            judge_real_tick(before, server_.state(),
+                            {server_.played_tick(0), server_.played_tick(1)});
+        }
         for (int player = 0; player < sim::kPlayerCount; ++player) {
             const std::int64_t receiving = read_clock();
             receive_states(player);
@@ -99,6 +127,7 @@ void Session::tick(const sim::Inputs& pressed) {
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         measure_delays(player);
         measure_screen(player);
+        record_frame(player);
     }
     // A key change is seen once the screen it was waited on shows it.
     for (int player = 0; player < sim::kPlayerCount; ++player) {
@@ -231,7 +260,10 @@ void Session::advance_reference() {
     while (reference_.tick < players_[0].newest_played &&
            reference_.tick < players_[1].newest_played) {
         const std::uint32_t tick = reference_.tick + 1;
+        const sim::State before = reference_;
         reference_ = sim::step(reference_, {players_[0].played[tick], players_[1].played[tick]});
+        judge_real_tick(before, reference_,
+                        {players_[0].pressed_at[tick], players_[1].pressed_at[tick]});
     }
 }
 
@@ -287,7 +319,19 @@ void Session::measure_screen(int viewer) {
         }
     }
 
+    // Whether this player is hidden from the opponent, as this screen shows.
+    const bool hidden_before = hidden(before.players[opponent].position,
+                                      before.players[viewer].position, before.rules.arena);
     if (now.times_hit > player.last_times_hit) {
+        metrics.hits_taken += now.times_hit - player.last_times_hit;
+        // Only when the hit ends the round this screen showed this player in.
+        // A rollback can also add a hit to a round already left on screen (a
+        // trade found late): the frame before is then the next round's.
+        const bool ends_round = now.own_round != player.last_screen.own_round;
+        if (hidden_before && ends_round) {
+            ++metrics.hits_behind_cover;
+            metrics.cover_ticks.push_back(player.hidden_ticks);
+        }
         double nearest = std::numeric_limits<double>::infinity();
         for (const sim::Bullet& bullet : before.bullets[opponent]) {
             if (bullet.active) {
@@ -315,6 +359,55 @@ void Session::measure_screen(int viewer) {
 
     player.last_screen = now;
     player.last_times_hit = now.times_hit;
+    player.hidden_ticks = hidden(after.players[opponent].position, after.players[viewer].position,
+                                 after.rules.arena)
+                              ? player.hidden_ticks + 1
+                              : 0;
+}
+
+void Session::record_frame(int viewer) {
+    const sim::State& shown = view(viewer).state;
+    players_[viewer].frames.push_back({.own = shown.players[viewer].position,
+                                       .opponent = shown.players[1 - viewer].position,
+                                       .round = shown.round});
+}
+
+void Session::judge_real_tick(const sim::State& before, const sim::State& after,
+                              const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks) {
+    const sim::Arena arena = after.rules.arena;
+    for (int shooter = 0; shooter < sim::kPlayerCount; ++shooter) {
+        const sim::Shot& shot = after.shots[shooter];
+        if (!shot.fired) {
+            continue;
+        }
+        PlayerMetrics& metrics = players_[shooter].metrics;
+        ++metrics.shots;
+        metrics.shots_hit += shot.hit ? 1 : 0;
+        // The frame on screen when the keys were pressed: the end of the tick
+        // before, at index client_tick - 1.
+        const std::vector<Frame>& frames = players_[shooter].frames;
+        const std::uint32_t tick = client_ticks[shooter];
+        if (tick == 0 || tick > frames.size() || frames[tick - 1].round != before.round) {
+            ++metrics.shots_unjudged;
+            continue;
+        }
+        const Frame& frame = frames[tick - 1];
+        const bool seen = sim::ray_hits(frame.own, shot.aim, frame.opponent, arena);
+        metrics.shots_seen_hit += seen ? 1 : 0;
+        metrics.seen_refused += seen && !shot.hit ? 1 : 0;
+        metrics.unseen_given += !seen && shot.hit ? 1 : 0;
+    }
+    if (after.round != before.round) {
+        const int mover = sim::mover(arena, before.round);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            PlayerMetrics& metrics = players_[player].metrics;
+            const int role = player == mover ? 0 : 1;
+            ++metrics.rounds[role];
+            if (after.players[player].score > before.players[player].score) {
+                ++metrics.rounds_won[role];
+            }
+        }
+    }
 }
 
 }  // namespace methods

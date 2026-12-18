@@ -39,6 +39,9 @@ public:
     [[nodiscard]] const sim::State& state() const { return state_; }
     // The inputs the last tick was played with.
     [[nodiscard]] const sim::Inputs& inputs() const { return inputs_; }
+    // The client tick of the last input of this player played, 0 if none. A
+    // copy played for a missing input counts as the input it stood for.
+    [[nodiscard]] std::uint32_t played_tick(int player) const { return queues_[player].played; }
     [[nodiscard]] const ServerMetrics& metrics(int player) const {
         return queues_[player].metrics;
     }

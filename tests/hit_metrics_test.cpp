@@ -1,0 +1,152 @@
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cstdlib>
+#include <string>
+
+#include "bots/duelist.hpp"
+#include "methods/session.hpp"
+
+namespace {
+
+net::Conditions round_trip(int milliseconds) {
+    return {.latency = std::chrono::microseconds(milliseconds * 500)};
+}
+
+methods::Settings duel(methods::Method method, sim::Arena arena) {
+    methods::Settings settings{.method = method};
+    settings.rules = {.weapon = sim::Weapon::kHitscan, .arena = arena};
+    if (method == methods::Method::kRollback) {
+        settings.input_delay_ticks = 0;
+    } else {
+        settings.buffer_ticks = 0;
+        settings.interpolation_ticks = 0;
+    }
+    return settings;
+}
+
+void play_duel(methods::Session& game, std::uint64_t seed) {
+    bots::Duelist bots(seed);
+    while (!sim::match_over(game.true_state())) {
+        game.tick(bots.next({&game.screen(0), &game.screen(1)}));
+    }
+    for (int i = 0; i < 120; ++i) {
+        game.tick({});
+    }
+}
+
+}  // namespace
+
+constexpr methods::Method kMethods[] = {methods::Method::kNaive, methods::Method::kPrediction,
+                                        methods::Method::kRollback};
+constexpr sim::Arena kDuelArenas[] = {sim::Arena::kPeek, sim::Arena::kCrossing, sim::Arena::kWalls};
+
+TEST_CASE("on a perfect network, every shot is judged as its shooter saw it") {
+    for (const methods::Method method : kMethods) {
+        for (const sim::Arena arena : kDuelArenas) {
+            const std::string method_name(methods::name(method));
+            CAPTURE(method_name);
+            CAPTURE(static_cast<int>(arena));
+            methods::Session game(net::Conditions{}, 1, duel(method, arena));
+            play_duel(game, 1);
+            int hits = 0;
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const methods::PlayerMetrics& metrics = game.metrics(player);
+                CHECK(metrics.seen_refused == 0);
+                CHECK(metrics.unseen_given == 0);
+                CHECK(metrics.shots_unjudged == 0);
+                CHECK(metrics.shots_seen_hit == metrics.shots_hit);
+                CHECK(metrics.hits_behind_cover == 0);
+                CHECK(metrics.hits_taken == game.true_state().players[1 - player].score);
+                hits += metrics.shots_hit;
+            }
+            CHECK(hits > 10);
+        }
+    }
+}
+
+TEST_CASE("rounds are counted by role, and add up to the score") {
+    for (const sim::Arena arena : kDuelArenas) {
+        methods::Settings settings = duel(methods::Method::kPrediction, arena);
+        settings.buffer_ticks = 2;
+        settings.interpolation_ticks = 3;
+        methods::Session game(methods::PlayerConditions{round_trip(30), round_trip(100)}, 2,
+                              settings);
+        play_duel(game, 2);
+        const sim::State& end = game.true_state();
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            const methods::PlayerMetrics& metrics = game.metrics(player);
+            CHECK(metrics.rounds[0] + metrics.rounds[1] == end.round);
+            CHECK(metrics.rounds_won[0] + metrics.rounds_won[1] == end.players[player].score);
+        }
+        if (arena != sim::Arena::kWalls) {
+            // Roles swap each round.
+            CHECK(std::abs(game.metrics(0).rounds[0] - game.metrics(0).rounds[1]) <= 1);
+            CHECK(game.metrics(0).rounds[0] == game.metrics(1).rounds[1]);
+        }
+    }
+}
+
+namespace {
+
+// Seen hits and refused ones at 30 ms ([0]) and at 200 ms ([1]), over two
+// matches played both ways round, so that each ping plays each role.
+struct Refusals {
+    std::array<int, 2> seen{};
+    std::array<int, 2> refused{};
+
+    double share(int ping) const { return static_cast<double>(refused[ping]) / seen[ping]; }
+};
+
+Refusals refusals_30_200(methods::Method method, sim::Arena arena) {
+    Refusals result;
+    for (const bool swapped : {false, true}) {
+        methods::Settings settings = duel(method, arena);
+        settings.buffer_ticks = 2;
+        settings.interpolation_ticks = 3;
+        const methods::PlayerConditions conditions =
+            swapped ? methods::PlayerConditions{round_trip(200), round_trip(30)}
+                    : methods::PlayerConditions{round_trip(30), round_trip(200)};
+        methods::Session game(conditions, 1, settings);
+        play_duel(game, 1);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            const int ping = (player == 1) != swapped ? 1 : 0;
+            result.seen[ping] += game.metrics(player).shots_seen_hit;
+            result.refused[ping] += game.metrics(player).seen_refused;
+        }
+    }
+    return result;
+}
+
+}  // namespace
+
+TEST_CASE("without compensation, the high-ping shooter is refused more of what they saw") {
+    // Naive shows both players in the past and judges shots on the server's
+    // present: the older the past a shooter sees, the more of the hits their
+    // screen showed are refused. On kPeek the roles swap every round, so both
+    // pings get shots. (On kCrossing a 200 ms shooter never hits the runner,
+    // the match stays in its first round and the 30 ms player barely shoots.)
+    const Refusals peek = refusals_30_200(methods::Method::kNaive, sim::Arena::kPeek);
+    MESSAGE("naive, peek: refused ", peek.refused[0], "/", peek.seen[0], " at 30 ms, ",
+            peek.refused[1], "/", peek.seen[1], " at 200 ms");
+    REQUIRE(peek.seen[0] > 0);
+    REQUIRE(peek.seen[1] > 0);
+    CHECK(peek.share(1) > peek.share(0));
+}
+
+TEST_CASE("with prediction, a high-ping shooter is refused when the target is still moving") {
+    // Prediction shows the opponent in the past too, but a target standing
+    // still is where it was shown. The crossing runner is hit mid-run: the
+    // 200 ms shooter's seen hits are refused. On kPeek the peeker wins every
+    // round whatever the ping, so the 200 ms player's seen hits are shots at
+    // the holder, who stands still: they are given.
+    const Refusals crossing =
+        refusals_30_200(methods::Method::kPrediction, sim::Arena::kCrossing);
+    const Refusals peek = refusals_30_200(methods::Method::kPrediction, sim::Arena::kPeek);
+    MESSAGE("prediction, 200 ms: refused ", crossing.refused[1], "/", crossing.seen[1],
+            " on crossing, ", peek.refused[1], "/", peek.seen[1], " on peek");
+    REQUIRE(crossing.seen[1] > 0);
+    REQUIRE(peek.seen[1] > 0);
+    CHECK(crossing.share(1) > 0.9);
+    CHECK(peek.share(1) < 0.1);
+}

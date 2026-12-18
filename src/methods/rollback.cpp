@@ -219,6 +219,7 @@ void RollbackPeer::compose() {
     screen.inputs[opponent_] = received_[opponent_tick];
     screen.times_hit = state_.players[opponent_].score;
     screen.rounds.fill(rounds_played(state_));
+    screen.own_round = state_.round;
     screen_ = screen;
 }
 
