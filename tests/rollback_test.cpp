@@ -223,3 +223,37 @@ TEST_CASE("with the default settings, rollback ends on the same state at the tar
         CHECK(std::ranges::all_of(game.metrics(0).own_delays, [](int d) { return d == 2; }));
     }
 }
+
+namespace {
+std::int64_t fake_clock() {
+    static std::int64_t now = 0;
+    return now += 100;
+}
+}  // namespace
+
+TEST_CASE("timed work gives one sample per tick and machine, and changes nothing") {
+    for (const methods::Method method :
+         {methods::Method::kNaive, methods::Method::kPrediction, methods::Method::kRollback}) {
+        methods::Settings settings;
+        settings.method = method;
+        methods::Session timed(net::kTargetConditions, 5, settings);
+        methods::Session untimed(net::kTargetConditions, 5, settings);
+        timed.time_work(fake_clock);
+        bots::RandomInputs bots(5);
+        for (int i = 0; i < 300; ++i) {
+            const sim::Inputs pressed = bots.next();
+            timed.tick(pressed);
+            untimed.tick(pressed);
+        }
+        CHECK(timed.screen(0) == untimed.screen(0));
+        CHECK(timed.screen(1) == untimed.screen(1));
+        CHECK(timed.work(0).size() == 300);
+        CHECK(timed.work(1).size() == 300);
+        CHECK(timed.work(methods::Session::kServerMachine).size() ==
+              (method == methods::Method::kRollback ? 0U : 300U));
+        CHECK(untimed.work(0).empty());
+        for (const methods::WorkSample& sample : timed.work(0)) {
+            REQUIRE(sample.nanoseconds > 0);
+        }
+    }
+}

@@ -71,12 +71,21 @@ void Session::tick(const sim::Inputs& pressed) {
     if (rollback()) {
         run_peers(pressed);
     } else {
+        // Each client's work is its sending, then its receiving and drawing.
+        std::array<std::int64_t, sim::kPlayerCount> client_work{};
         for (int player = 0; player < sim::kPlayerCount; ++player) {
+            record_keys(player, pressed[player]);
+            const std::int64_t started = read_clock();
             send_keys(player, pressed[player]);
+            client_work[player] += read_clock() - started;
         }
+        const std::int64_t started = read_clock();
         run_server();
+        record_work(kServerMachine, read_clock() - started);
         for (int player = 0; player < sim::kPlayerCount; ++player) {
+            const std::int64_t receiving = read_clock();
             receive_states(player);
+            record_work(player, client_work[player] + read_clock() - receiving);
         }
     }
     for (int player = 0; player < sim::kPlayerCount; ++player) {
@@ -111,10 +120,15 @@ void Session::record_keys(int player, sim::PlayerInput pressed) {
     client.pressed.push_back(pressed);
 }
 
+void Session::record_work(int machine, std::int64_t nanoseconds, int replayed_ticks) {
+    if (clock_ != nullptr) {
+        work_[machine].push_back({nanoseconds, replayed_ticks});
+    }
+}
+
 // The client sends the keys held now at every tick, changed or not, with the
 // ones of its previous ticks: a lost packet is made up for by the next one.
 void Session::send_keys(int player, sim::PlayerInput pressed) {
-    record_keys(player, pressed);
     Player& client = players_[player];
     protocol::InputMessage& message = client.sent;
     for (int i = protocol::kInputHistory - 1; i > 0; --i) {
@@ -160,21 +174,25 @@ void Session::run_peers(const sim::Inputs& pressed) {
     const auto started = [&](int player) {
         return player == 0 || elapsed_ticks_ > static_cast<std::uint32_t>(settings_.late_start_ticks);
     };
+    // Each peer's work is its sending, then its receiving and playing.
+    std::array<std::int64_t, sim::kPlayerCount> peer_work{};
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         record_keys(player, pressed[player]);
         if (!started(player)) {
             continue;
         }
+        const std::int64_t sending = read_clock();
         RollbackPeer& peer = *peers_[player];
         const auto message = peer.begin_tick(pressed[player]);
+        if (message) {
+            networks_[0].endpoint(player).send(protocol::encode(*message));
+        }
+        peer_work[player] = read_clock() - sending;
         if (peer.took_keys() && peer.newest_input_tick() > players_[player].newest_played) {
             Player& keys = players_[player];
             keys.newest_played = peer.newest_input_tick();
             keys.played[keys.newest_played] = pressed[player];
             keys.pressed_at[keys.newest_played] = elapsed_ticks_;
-        }
-        if (message) {
-            networks_[0].endpoint(player).send(protocol::encode(*message));
         }
     }
     advance_reference();
@@ -182,6 +200,7 @@ void Session::run_peers(const sim::Inputs& pressed) {
         if (!started(player)) {
             continue;
         }
+        const std::int64_t receiving = read_clock();
         std::vector<protocol::PeerMessage> received;
         net::Transport& endpoint = networks_[0].endpoint(player);
         while (const auto packet = endpoint.receive()) {
@@ -189,7 +208,13 @@ void Session::run_peers(const sim::Inputs& pressed) {
                 received.push_back(*message);
             }
         }
-        peers_[player]->end_tick(received);
+        RollbackPeer& peer = *peers_[player];
+        const std::size_t rollbacks = peer.metrics().rollbacks.size();
+        peer.end_tick(received);
+        const std::int64_t worked = peer_work[player] + read_clock() - receiving;
+        // At most one rollback per tick.
+        record_work(player, worked,
+                    peer.metrics().rollbacks.size() > rollbacks ? peer.metrics().rollbacks.back() : 0);
     }
 }
 

@@ -44,8 +44,21 @@ struct PlayerMetrics {
 // Two players and the networks between them, run tick by tick with the method
 // chosen in the settings: through a server, or peer to peer for rollback.
 // Measures what each player sees.
+// The time one machine spent on one tick of its own work, and for a rollback
+// peer, how many ticks it played again during that tick (0 if none).
+struct WorkSample {
+    std::int64_t nanoseconds;
+    int replayed_ticks;
+};
+
+// A clock in nanoseconds, given by the caller to time the machines' work.
+using WorkClock = std::int64_t (*)();
+
 class Session {
 public:
+    // The machines whose work can be timed: the two players', then the server.
+    static constexpr int kServerMachine = 2;
+
     Session(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings);
 
     // One tick of time for everyone: clients send the keys held now, the server
@@ -54,6 +67,13 @@ public:
     // with what has arrived. Keep calling after the end: late packets still
     // come in.
     void tick(const sim::Inputs& pressed);
+
+    // From now on, times each machine's work at every tick with this clock.
+    // Without a clock nothing is timed, and the session reads no clock at all.
+    void time_work(WorkClock clock) { clock_ = clock; }
+    // One sample per tick the machine worked, once time_work was called. The
+    // server does not work with rollback.
+    [[nodiscard]] const std::vector<WorkSample>& work(int machine) const { return work_[machine]; }
 
     [[nodiscard]] const Settings& settings() const { return settings_; }
     [[nodiscard]] std::uint32_t elapsed_ticks() const { return elapsed_ticks_; }
@@ -136,6 +156,8 @@ private:
     [[nodiscard]] std::uint32_t client_tick(int player, std::uint32_t shown_tick) const;
     void measure_delays(int viewer);
     void measure_screen(int viewer);
+    [[nodiscard]] std::int64_t read_clock() const { return clock_ != nullptr ? clock_() : 0; }
+    void record_work(int machine, std::int64_t nanoseconds, int replayed_ticks = 0);
 
     Settings settings_;
     std::uint32_t elapsed_ticks_ = 0;
@@ -145,6 +167,8 @@ private:
     sim::State reference_ = sim::initial_state();  // Rollback only: see true_state().
     std::array<Player, sim::kPlayerCount> players_;
     std::array<net::SimulatedNetwork, sim::kPlayerCount> networks_;
+    WorkClock clock_ = nullptr;
+    std::array<std::vector<WorkSample>, sim::kPlayerCount + 1> work_;
 };
 
 }  // namespace methods
