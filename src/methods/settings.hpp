@@ -46,8 +46,9 @@ struct Settings {
     BulletView bullets = BulletView::kAllPredicted;
     // Rollback: ticks between a key press and the game tick it is played at.
     // Each one delays the player's own keys, and gives the opponent's keys one
-    // more tick to arrive before they are needed.
-    int input_delay_ticks = 0;
+    // more tick to arrive before they are needed. 2 was chosen after the
+    // measures at the target conditions (docs/journal.md, step 5).
+    int input_delay_ticks = 2;
     // Rollback: the most ticks a player may play with guessed keys. Past it,
     // the player waits for the opponent's keys. At most kMaxRollbackLimit.
     int rollback_limit = 8;

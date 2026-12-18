@@ -211,3 +211,15 @@ TEST_CASE("after a late start, the match still ends on the same state") {
     // With the default limit, the player who started first waits at the limit.
     CHECK(game.client_metrics(0).limit_waits >= 10);
 }
+
+TEST_CASE("with the default settings, rollback ends on the same state at the target conditions") {
+    for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+        CAPTURE(seed);
+        methods::Session game(net::kTargetConditions, seed, {.method = methods::Method::kRollback});
+        play_match(game, seed);
+        CHECK(game.peer(0).state() == game.true_state());
+        CHECK(game.peer(1).state() == game.true_state());
+        CHECK(game.peer(0).confirmed_hashes() == game.peer(1).confirmed_hashes());
+        CHECK(std::ranges::all_of(game.metrics(0).own_delays, [](int d) { return d == 2; }));
+    }
+}

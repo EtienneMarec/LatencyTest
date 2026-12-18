@@ -45,7 +45,7 @@ TEST_CASE("rollback options are read") {
     CHECK(options->settings.rollback_limit == 12);
     CHECK(options->settings.late_start_ticks == 10);
     const auto defaults = cli::parse_options({});
-    CHECK(defaults->settings.input_delay_ticks == 0);
+    CHECK(defaults->settings.input_delay_ticks == 2);
     CHECK(defaults->settings.rollback_limit == 8);
     CHECK(defaults->settings.late_start_ticks == 0);
 }

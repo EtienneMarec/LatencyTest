@@ -27,7 +27,7 @@ inline constexpr const char* kUsage =
     "  --method prediction  naive, prediction or rollback\n"
     "  --interp 3       prediction: ticks the opponent is shown behind the newest state\n"
     "  --bullets all    prediction: bullets shown in the present: all, or own\n"
-    "  --delay 0        rollback: ticks between a key press and the tick it is played at\n"
+    "  --delay 2        rollback: ticks between a key press and the tick it is played at\n"
     "  --limit 8        rollback: most ticks played with guessed keys, 1 to 30\n"
     "  --late 0         rollback: ticks player 2 starts after player 1\n";
 
