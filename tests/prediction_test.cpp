@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "bots/aimer.hpp"
 #include "bots/random_inputs.hpp"
 #include "methods/session.hpp"
 
@@ -34,10 +35,32 @@ void play_match(methods::Session& game, std::uint64_t bot_seed) {
     }
 }
 
-int median(std::vector<int> values) {
+template <typename T>
+T median(std::vector<T> values) {
     REQUIRE(!values.empty());
     std::ranges::sort(values);
     return values[values.size() / 2];
+}
+
+// A match between bots that walk towards the opponent they see and fire.
+void play_aimed_match(methods::Session& game) {
+    bots::Aimer bots(2026);
+    sim::Inputs pressed{};
+    while (!sim::match_over(game.server_state())) {
+        pressed = bots.next({&game.screen(0), &game.screen(1)});
+        game.tick(pressed);
+    }
+    for (int i = 0; i < 120; ++i) {
+        game.tick(pressed);
+    }
+}
+
+// Both players together.
+std::vector<double> hit_gaps(const methods::Session& game) {
+    std::vector<double> gaps = game.metrics(0).hit_gaps;
+    const std::vector<double>& more = game.metrics(1).hit_gaps;
+    gaps.insert(gaps.end(), more.begin(), more.end());
+    return gaps;
 }
 
 }  // namespace
@@ -168,4 +191,24 @@ TEST_CASE("bullets: in the opponent's time they leave the opponent, in the prese
         std::ranges::sort(sorted);
         CHECK(sorted[sorted.size() / 2] > 40.0);
     }
+}
+
+TEST_CASE("bullets: in the opponent's time, a player is hit by a bullet far away on their screen") {
+    methods::Session naive(net::kTargetConditions, 1,
+                           {.method = methods::Method::kNaive, .buffer_ticks = 2});
+    methods::Session own(net::kTargetConditions, 1, prediction(2, 2));
+    methods::Session all(net::kTargetConditions, 1,
+                         prediction(2, 2, methods::BulletView::kAllPredicted));
+    play_aimed_match(naive);
+    play_aimed_match(own);
+    play_aimed_match(all);
+    REQUIRE(hit_gaps(naive).size() > 20);
+    REQUIRE(hit_gaps(own).size() > 20);
+    REQUIRE(hit_gaps(all).size() > 20);
+    // Touching: player radius 16 plus bullet radius 5, plus the 8 pixels the
+    // bullet moves in the tick of the hit.
+    CHECK(median(hit_gaps(naive)) <= 29.0);
+    CHECK(median(hit_gaps(all)) <= 29.0);
+    // The bullet shown is where it was about one round trip ago.
+    CHECK(median(hit_gaps(own)) > 80.0);
 }

@@ -1,9 +1,12 @@
 // Plays a whole match between bots and prints, as CSV, what each player sees:
 // the delay between a key and their own screen and the opponent's, and how
 // much the screen jumps or is corrected. With --sweep, plays one match per
-// round trip from 0 to 300 ms, the other options staying as given. The bots
-// press the same keys at the same times in every match: only the network and
-// the method change.
+// round trip from 0 to 300 ms, the other options staying as given.
+//
+// By default the bots press random keys, the same at the same times in every
+// match: only the network and the method change. With --aim, they walk
+// towards the opponent they see on their screen and fire, so that they hit
+// each other; their keys then depend on what they see.
 
 #include <algorithm>
 #include <chrono>
@@ -12,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "bots/aimer.hpp"
 #include "bots/random_inputs.hpp"
 #include "cli/options.hpp"
 #include "methods/session.hpp"
@@ -77,12 +81,13 @@ void append(std::vector<T>& to, const std::vector<T>& from) {
     to.insert(to.end(), from.begin(), from.end());
 }
 
-void play(const cli::Options& options) {
+void play(const cli::Options& options, bool aim) {
     methods::Session game(options.conditions, options.seed, options.settings);
-    bots::RandomInputs bots(kBotSeed);
+    bots::RandomInputs random_bots(kBotSeed);
+    bots::Aimer aimers(kBotSeed);
     sim::Inputs pressed{};
     while (!sim::match_over(game.server_state())) {
-        pressed = bots.next();
+        pressed = aim ? aimers.next({&game.screen(0), &game.screen(1)}) : random_bots.next();
         game.tick(pressed);
     }
     for (int i = 0; i < kDrainTicks; ++i) {
@@ -129,12 +134,16 @@ void play(const cli::Options& options) {
     const Expected wanted = expected(options);
     const net::Conditions& c = options.conditions;
     const methods::Settings& settings = options.settings;
-    std::printf("%.0f,%.0f,%d,%llu,%s,%d,%d,%s,%zu,%zu,"
+    int server_hits = 0;
+    for (const sim::Player& player : game.server_state().players) {
+        server_hits += player.score;
+    }
+    std::printf("%.0f,%.0f,%d,%llu,%s,%s,%d,%d,%s,%zu,%zu,"
                 "%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,"
-                "%zu,%.1f,%.1f,%d,%d,%d,%d,%zu,%.1f,%.1f,%d,%d,%.1f,%.1f\n",
+                "%zu,%.1f,%.1f,%d,%d,%d,%d,%d,%zu,%.1f,%.1f,%d,%d,%.1f,%.1f\n",
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0,
                 static_cast<double>(c.jitter.count()) / 1000.0, c.loss_percent,
-                static_cast<unsigned long long>(options.seed),
+                static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
                 settings.method == methods::Method::kNaive ? "naive" : "prediction",
                 settings.buffer_ticks, settings.interpolation_ticks,
                 settings.bullets == methods::BulletView::kAllPredicted ? "all" : "own",
@@ -142,7 +151,7 @@ void play(const cli::Options& options) {
                 wanted.own_ms, own.median, own.mean, own.p95, own.max,
                 wanted.opponent_ms, opponent.median, opponent.mean, opponent.p95, opponent.max,
                 missing, corrections.size(), correction.mean, correction.max, own_jumps,
-                opponent_jumps, holds, interpolated, hit_gaps.size() + static_cast<std::size_t>(without_bullet),
+                opponent_jumps, holds, interpolated, server_hits, hit_gaps.size() + static_cast<std::size_t>(without_bullet),
                 hit.median, hit.max, without_bullet, undone, spawn.median, spawn.max);
 }
 
@@ -151,32 +160,41 @@ void play(const cli::Options& options) {
 int main(int argc, char** argv) {
     std::span<const char* const> arguments(argv, static_cast<std::size_t>(argc));
     arguments = arguments.subspan(1);
-    const bool sweep = !arguments.empty() && std::string_view(arguments[0]) == "--sweep";
-    if (sweep) {
+    bool sweep = false;
+    bool aim = false;
+    while (!arguments.empty()) {
+        const std::string_view flag = arguments[0];
+        if (flag == "--sweep") {
+            sweep = true;
+        } else if (flag == "--aim") {
+            aim = true;
+        } else {
+            break;
+        }
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options) {
-        std::fprintf(stderr, "usage: latency_delay_tool [--sweep] [options]\n%s",
+        std::fprintf(stderr, "usage: latency_delay_tool [--sweep] [--aim] [options]\n%s",
                      cli::kUsage);
         return 2;
     }
 
-    std::printf("rtt_ms,jitter_ms,loss_percent,seed,method,buffer_ticks,interp_ticks,bullets,"
+    std::printf("rtt_ms,jitter_ms,loss_percent,seed,bots,method,buffer_ticks,interp_ticks,bullets,"
                 "changes,unmeasured,"
                 "own_expected_ms,own_median_ms,own_mean_ms,own_p95_ms,own_max_ms,"
                 "opp_expected_ms,opp_median_ms,opp_mean_ms,opp_p95_ms,opp_max_ms,missing_inputs,"
                 "corrections,correction_mean_px,correction_max_px,own_jumps,opp_jumps,"
-                "opp_holds,opp_interpolated,hits,hit_gap_median_px,hit_gap_max_px,"
+                "opp_holds,opp_interpolated,server_hits,hits_seen,hit_gap_median_px,hit_gap_max_px,"
                 "hits_without_bullet,undone_hits,spawn_gap_median_px,spawn_gap_max_px\n");
     if (!sweep) {
-        play(*options);
+        play(*options, aim);
         return 0;
     }
     for (int rtt = 0; rtt <= 300; rtt += 25) {
         cli::Options swept = *options;
         swept.conditions.latency = std::chrono::microseconds(rtt * 500);
-        play(swept);
+        play(swept, aim);
     }
     return 0;
 }
