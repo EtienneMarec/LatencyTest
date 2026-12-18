@@ -86,7 +86,7 @@ void play(const cli::Options& options, bool aim) {
     bots::RandomInputs random_bots(kBotSeed);
     bots::Aimer aimers(kBotSeed);
     sim::Inputs pressed{};
-    while (!sim::match_over(game.server_state())) {
+    while (!sim::match_over(game.true_state())) {
         pressed = aim ? aimers.next({&game.screen(0), &game.screen(1)}) : random_bots.next();
         game.tick(pressed);
     }
@@ -135,7 +135,7 @@ void play(const cli::Options& options, bool aim) {
     const net::Conditions& c = options.conditions;
     const methods::Settings& settings = options.settings;
     int server_hits = 0;
-    for (const sim::Player& player : game.server_state().players) {
+    for (const sim::Player& player : game.true_state().players) {
         server_hits += player.score;
     }
     std::printf("%.0f,%.0f,%d,%llu,%s,%s,%d,%d,%s,%zu,%zu,"

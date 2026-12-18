@@ -13,10 +13,22 @@ namespace methods {
 namespace {
 
 std::unique_ptr<Client> make_client(int player, const Settings& settings) {
-    if (settings.method == Method::kNaive) {
-        return std::make_unique<NaiveClient>(player);
+    switch (settings.method) {
+        case Method::kNaive:
+            return std::make_unique<NaiveClient>(player);
+        case Method::kPrediction:
+            return std::make_unique<PredictionClient>(player, settings);
+        case Method::kRollback:
+            return nullptr;
     }
-    return std::make_unique<PredictionClient>(player, settings);
+    return nullptr;
+}
+
+std::unique_ptr<RollbackPeer> make_peer(int player, const Settings& settings) {
+    if (settings.method != Method::kRollback) {
+        return nullptr;
+    }
+    return std::make_unique<RollbackPeer>(player, settings);
 }
 
 double distance_in_pixels(sim::Vec2 a, sim::Vec2 b) {
@@ -34,7 +46,19 @@ Session::Session(const net::Conditions& conditions, util::Random seeds, const Se
     : settings_(settings),
       server_(settings.buffer_ticks),
       clients_{make_client(0, settings), make_client(1, settings)},
-      networks_{{{conditions, seeds.next()}, {conditions, seeds.next()}}} {}
+      peers_{make_peer(0, settings), make_peer(1, settings)},
+      networks_{{{conditions, seeds.next()}, {conditions, seeds.next()}}} {
+    if (rollback()) {
+        // The keys of the first ticks are empty on both machines.
+        const auto first = static_cast<std::uint32_t>(
+            std::clamp(settings.input_delay_ticks, 0, static_cast<int>(sim::kMatchTicks)));
+        for (Player& player : players_) {
+            player.played.resize(sim::kMatchTicks + 1);
+            player.pressed_at.resize(sim::kMatchTicks + 1);
+            player.newest_played = first;
+        }
+    }
+}
 
 // Within one tick, things happen in this order, so that on a perfect network
 // a key pressed at tick T is on screen at tick T, as in a local game.
@@ -44,12 +68,16 @@ void Session::tick(const sim::Inputs& pressed) {
     for (net::SimulatedNetwork& network : networks_) {
         network.advance_to(now);
     }
-    for (int player = 0; player < sim::kPlayerCount; ++player) {
-        send_keys(player, pressed[player]);
-    }
-    run_server();
-    for (int player = 0; player < sim::kPlayerCount; ++player) {
-        receive_states(player);
+    if (rollback()) {
+        run_peers(pressed);
+    } else {
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            send_keys(player, pressed[player]);
+        }
+        run_server();
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            receive_states(player);
+        }
     }
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         measure_delays(player);
@@ -71,9 +99,8 @@ void Session::tick(const sim::Inputs& pressed) {
     }
 }
 
-// The client sends the keys held now at every tick, changed or not, with the
-// ones of its previous ticks: a lost packet is made up for by the next one.
-void Session::send_keys(int player, sim::PlayerInput pressed) {
+// For measuring: every key held, and the changes to wait for on screen.
+void Session::record_keys(int player, sim::PlayerInput pressed) {
     Player& client = players_[player];
     const sim::PlayerInput previous =
         client.pressed.empty() ? sim::PlayerInput{} : client.pressed.back();
@@ -82,6 +109,13 @@ void Session::send_keys(int player, sim::PlayerInput pressed) {
         client.waiting_opponent.push_back(elapsed_ticks_);
     }
     client.pressed.push_back(pressed);
+}
+
+// The client sends the keys held now at every tick, changed or not, with the
+// ones of its previous ticks: a lost packet is made up for by the next one.
+void Session::send_keys(int player, sim::PlayerInput pressed) {
+    record_keys(player, pressed);
+    Player& client = players_[player];
     protocol::InputMessage& message = client.sent;
     for (int i = protocol::kInputHistory - 1; i > 0; --i) {
         message.inputs[i] = message.inputs[i - 1];
@@ -119,15 +153,74 @@ void Session::receive_states(int player) {
     clients_[player]->update(elapsed_ticks_, players_[player].pressed.back(), received);
 }
 
+// Each peer takes its keys and sends them to the other; once both have sent,
+// each plays with what has arrived. On a perfect network both get the other's
+// keys of this tick at once, as in a local game.
+void Session::run_peers(const sim::Inputs& pressed) {
+    const auto started = [&](int player) {
+        return player == 0 || elapsed_ticks_ > static_cast<std::uint32_t>(settings_.late_start_ticks);
+    };
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        record_keys(player, pressed[player]);
+        if (!started(player)) {
+            continue;
+        }
+        RollbackPeer& peer = *peers_[player];
+        const auto message = peer.begin_tick(pressed[player]);
+        if (peer.took_keys() && peer.newest_input_tick() > players_[player].newest_played) {
+            Player& keys = players_[player];
+            keys.newest_played = peer.newest_input_tick();
+            keys.played[keys.newest_played] = pressed[player];
+            keys.pressed_at[keys.newest_played] = elapsed_ticks_;
+        }
+        if (message) {
+            networks_[0].endpoint(player).send(protocol::encode(*message));
+        }
+    }
+    advance_reference();
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        if (!started(player)) {
+            continue;
+        }
+        std::vector<protocol::PeerMessage> received;
+        net::Transport& endpoint = networks_[0].endpoint(player);
+        while (const auto packet = endpoint.receive()) {
+            if (const auto message = protocol::decode_peer(*packet)) {
+                received.push_back(*message);
+            }
+        }
+        peers_[player]->end_tick(received);
+    }
+}
+
+// Plays every tick both players have taken keys for.
+void Session::advance_reference() {
+    while (reference_.tick < players_[0].newest_played &&
+           reference_.tick < players_[1].newest_played) {
+        const std::uint32_t tick = reference_.tick + 1;
+        reference_ = sim::step(reference_, {players_[0].played[tick], players_[1].played[tick]});
+    }
+}
+
+// The client tick a player pressed the keys shown at that tick. Screens of
+// server methods already give client ticks; rollback screens give game ticks.
+std::uint32_t Session::client_tick(int player, std::uint32_t shown_tick) const {
+    if (!rollback()) {
+        return shown_tick;
+    }
+    const Player& keys = players_[player];
+    return shown_tick < keys.pressed_at.size() ? keys.pressed_at[shown_tick] : 0;
+}
+
 // A key change counts as seen once the screen shows a player as they were
 // after the input of that tick or a later one, and that input is the one
 // pressed: when an input came too late, the server played a copy of the
 // previous one instead.
 void Session::measure_delays(int viewer) {
-    const Screen& screen = clients_[viewer]->screen();
+    const Screen& screen = view(viewer);
     Player& player = players_[viewer];
     for (int shown = 0; shown < sim::kPlayerCount; ++shown) {
-        const std::uint32_t tick = screen.input_ticks[shown];
+        const std::uint32_t tick = client_tick(shown, screen.input_ticks[shown]);
         if (tick != 0 && tick <= players_[shown].pressed.size() &&
             screen.inputs[shown] == players_[shown].pressed[tick - 1]) {
             player.seen[shown] = std::max(player.seen[shown], tick);
@@ -137,7 +230,7 @@ void Session::measure_delays(int viewer) {
 
 void Session::measure_screen(int viewer) {
     const int opponent = 1 - viewer;
-    const Screen& now = clients_[viewer]->screen();
+    const Screen& now = view(viewer);
     Player& player = players_[viewer];
     const sim::State& before = player.last_screen.state;
     const sim::State& after = now.state;

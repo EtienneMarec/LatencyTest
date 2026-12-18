@@ -89,7 +89,7 @@ void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys)
     const methods::Session& game = *view.game;
     const int viewer = view.viewer;
     const sim::State& seen = game.screen(viewer);
-    const sim::State& real = game.server_state();
+    const sim::State& real = game.true_state();
 
     BeginScissorMode(left, 0, kViewWidth, kViewHeight);
     BeginMode2D({.offset = {static_cast<float>(left), 0.0F},
@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
         if (frames) {
             return game.elapsed_ticks() >= kFrameTicks;
         }
-        return sim::match_over(game.server_state());
+        return sim::match_over(game.true_state());
     };
 
     // A recording holds the keys the players pressed, tick by tick, and the

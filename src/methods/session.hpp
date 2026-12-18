@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "methods/client.hpp"
+#include "methods/rollback.hpp"
 #include "methods/server.hpp"
 #include "methods/settings.hpp"
 #include "net/simulated_network.hpp"
@@ -38,33 +39,43 @@ struct PlayerMetrics {
     std::vector<double> spawn_gaps;
 };
 
-// Two players, a server and the networks between them, run tick by tick with
-// the method chosen in the settings. Measures what each player sees.
+// Two players and the networks between them, run tick by tick with the method
+// chosen in the settings: through a server, or peer to peer for rollback.
+// Measures what each player sees.
 class Session {
 public:
     Session(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings);
 
     // One tick of time for everyone: clients send the keys held now, the server
     // plays a tick unless the match is over, and the clients receive what has
-    // arrived. Keep calling after the end: late packets still come in.
+    // arrived. With rollback, each peer sends its keys to the other, then plays
+    // with what has arrived. Keep calling after the end: late packets still
+    // come in.
     void tick(const sim::Inputs& pressed);
 
     [[nodiscard]] const Settings& settings() const { return settings_; }
     [[nodiscard]] std::uint32_t elapsed_ticks() const { return elapsed_ticks_; }
+    // The game as it really is: the server's, or with rollback, which has no
+    // server, the game played with every key taken so far, without a network.
+    [[nodiscard]] const sim::State& true_state() const {
+        return settings_.method == Method::kRollback ? reference_ : server_.state();
+    }
     [[nodiscard]] const sim::State& server_state() const { return server_.state(); }
     // The inputs the server played its last tick with.
     [[nodiscard]] const sim::Inputs& server_inputs() const { return server_.inputs(); }
     [[nodiscard]] const ServerMetrics& server_metrics(int player) const {
         return server_.metrics(player);
     }
-    [[nodiscard]] const sim::State& screen(int player) const {
-        return clients_[player]->screen().state;
+    [[nodiscard]] const sim::State& screen(int player) const { return view(player).state; }
+    [[nodiscard]] const Screen& view(int player) const {
+        return peers_[player] ? peers_[player]->screen() : clients_[player]->screen();
     }
-    [[nodiscard]] const Screen& view(int player) const { return clients_[player]->screen(); }
     [[nodiscard]] const PlayerMetrics& metrics(int player) const { return players_[player].metrics; }
     [[nodiscard]] const ClientMetrics& client_metrics(int player) const {
-        return clients_[player]->metrics();
+        return peers_[player] ? peers_[player]->metrics() : clients_[player]->metrics();
     }
+    // Rollback only.
+    [[nodiscard]] const RollbackPeer& peer(int player) const { return *peers_[player]; }
     // Key changes of this player not yet seen on their own screen, and on the
     // opponent's.
     [[nodiscard]] std::size_t unmeasured_own(int player) const {
@@ -73,19 +84,24 @@ public:
     [[nodiscard]] std::size_t unmeasured_opponent(int player) const {
         return players_[player].waiting_opponent.size();
     }
+    // What happened to the packets this player sent, and to the ones sent to
+    // them: by the server, or with rollback by the other peer.
     [[nodiscard]] const net::Stats& stats_to_server(int player) const {
-        return networks_[player].stats(kClient);
+        return rollback() ? networks_[0].stats(player) : networks_[player].stats(kClient);
     }
     [[nodiscard]] const net::Stats& stats_to_client(int player) const {
-        return networks_[player].stats(kServer);
+        return rollback() ? networks_[0].stats(1 - player) : networks_[player].stats(kServer);
     }
 
 private:
     Session(const net::Conditions& conditions, util::Random seeds, const Settings& settings);
 
-    // Machine numbers on each player's network.
+    // Machine numbers on each player's network. With rollback, only network 0
+    // is used, between the two peers: machine N is player N.
     static constexpr int kServer = 0;
     static constexpr int kClient = 1;
+
+    [[nodiscard]] bool rollback() const { return settings_.method == Method::kRollback; }
 
     struct Player {
         protocol::InputMessage sent;  // The last one: its inputs are the history.
@@ -97,21 +113,32 @@ private:
         // For each player, the newest client tick whose keys this player's
         // screen shows as they were pressed.
         std::array<std::uint32_t, sim::kPlayerCount> seen{};
+        // Rollback: by game tick, the keys played at that tick and the client
+        // tick they were pressed at (0 for the empty keys of the first ticks).
+        std::vector<sim::PlayerInput> played;
+        std::vector<std::uint32_t> pressed_at;
+        std::uint32_t newest_played = 0;
         Screen last_screen;  // The screen of the tick before.
         int last_times_hit = 0;
         PlayerMetrics metrics;
     };
 
+    void record_keys(int player, sim::PlayerInput pressed);
     void send_keys(int player, sim::PlayerInput pressed);
     void run_server();
     void receive_states(int player);
+    void run_peers(const sim::Inputs& pressed);
+    void advance_reference();
+    [[nodiscard]] std::uint32_t client_tick(int player, std::uint32_t shown_tick) const;
     void measure_delays(int viewer);
     void measure_screen(int viewer);
 
     Settings settings_;
     std::uint32_t elapsed_ticks_ = 0;
     Server server_;
-    std::array<std::unique_ptr<Client>, sim::kPlayerCount> clients_;
+    std::array<std::unique_ptr<Client>, sim::kPlayerCount> clients_;  // Null with rollback.
+    std::array<std::unique_ptr<RollbackPeer>, sim::kPlayerCount> peers_;  // Rollback only.
+    sim::State reference_ = sim::initial_state();  // Rollback only: see true_state().
     std::array<Player, sim::kPlayerCount> players_;
     std::array<net::SimulatedNetwork, sim::kPlayerCount> networks_;
 };
