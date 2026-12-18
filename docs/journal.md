@@ -335,3 +335,133 @@ ffmpeg -framerate 60 -i <dir>/frame_%05d.png -c:v libx264 -crf 28 -pix_fmt yuv42
 - Interpolation is in integers, between two states received; never across a new
   round; the bullet slots are matched by velocity.
 - The score shown is the server's newest, never predicted.
+
+## 2026-12-18: step 5, rollback
+
+**What was built.** A third method with no server. `methods::RollbackPeer`
+plays the whole game on each machine and sends its keys straight to the other
+one (`protocol::PeerMessage`, 20 to 27 bytes):
+
+- *Input delay*: a key pressed now is played `--delay` ticks later, on both
+  machines.
+- *Guess*: when the opponent's keys for a tick have not arrived, the peer
+  assumes the opponent still holds the last keys of the unbroken run received.
+- *Rollback*: the peer keeps the state of its last 32 ticks. When keys arrive
+  that differ from the guess, it goes back to the tick before the first wrong
+  one and plays every tick again up to the present.
+- *Limit*: a peer never plays more than `--limit` ticks (8) with guessed keys;
+  past that it waits for the opponent's keys.
+- *Losses*: each packet carries the last 8 inputs, as at step 4.
+- *Desync detection*: a tick is confirmed once both players' keys are known up
+  to it. Each peer logs the hash of every confirmed state and sends the newest
+  one in each packet.
+- *Staying level*: each packet carries the sender's advantage (its newest input
+  tick minus the opponent's newest received). If one peer runs N ticks ahead,
+  its advantage is 2N more than the other's, whatever the latency. Every second,
+  a peer compares the two, averaged over that second, and waits half the
+  difference.
+
+Both circles are shown in the present, from the one state the peer plays: no
+interpolation, no smoothing. A wrong guess moves the opponent at once.
+
+`methods::Session` runs either a server and two clients, or two peers on one
+simulated link. The measures are the same. Rollback screens give game ticks;
+the session turns them back into the client tick each key was pressed at.
+`Session::true_state()` is the server's state, or with rollback, the game played
+with every key taken so far, without a network.
+
+**Topology (user's choice).** The same conditions on every link: 150 ms round
+trip, 5% loss. With a server, the opponent's keys travel two links; peer to peer,
+one. Rollback's opponent delay below comes mostly from that, and is a real
+advantage of peer to peer, not of rollback itself.
+
+**Proof.** `latency_delay_tool` at 150 ms, 10 ms jitter, 5% loss, 1% duplicates,
+1% reordered, seeds 1 to 8, random bots; means per match, both players
+together. Full results, random and aiming bots:
+[docs/data/step5-sweep.csv](data/step5-sweep.csv).
+
+- Over all 96 matches (6 settings × 8 seeds × 2 kinds of bots), both peers end
+  with the same confirmed hashes, equal to the true state; no desync is ever
+  reported. A test checks it on seeds 1 to 8.
+- No rollback goes deeper than 8 ticks.
+
+| Method | My keys on my screen | My keys on the opponent's | Opponent jumps | Opponent jump, median | Rollbacks | Ticks played again |
+|---|---|---|---|---|---|---|
+| Naive | 199.0 ms | 199.1 ms | 76.5 | 12 px | – | – |
+| Prediction, interp 3 | **0 ms** | 244.9 ms | **0** | – | – | – |
+| Rollback, delay 0 | **0 ms** | **84.4 ms** | 300.0 | 24 px | 361 | 1,827 |
+| Rollback, delay 1 | 16.7 ms | 84.4 ms | 299.9 | 20 px | 361 | 1,467 |
+| Rollback, delay 2 | 33.3 ms | 84.4 ms | 294.0 | 16 px | 361 | 1,106 |
+| Rollback, delay 3 | 50.0 ms | 84.4 ms | 233.4 | 12 px | 361 | 745 |
+
+- The opponent sees my keys after one trip (5 ticks), whatever the delay up to
+  5: the delay only hides part of the trip.
+- Almost every key change of the opponent is a jump on my screen: the guess
+  is wrong for the ticks of one trip minus the delay, and the circle moves
+  that many ticks of movement at once (4 px per tick, twice that when
+  turning back). The delay makes the jumps smaller, not rarer, until delay 3
+  where some fall under the jump threshold (8 px).
+- Bullets: one state, one moment. Hit gap median 28 px, like naive; spawn gap
+  median 0 px, against 59 px with prediction (aiming bots).
+- With aiming bots, a hit guessed wrong is taken back 0.8 times per match at
+  delay 0, 0 from delay 1.
+- Cost: at delay 0 each peer plays about 0.25 extra ticks per tick, at most 8
+  in one frame. Time per frame is for step 7.
+
+Round trip sweep, delay 2, seed 1 (`latency_delay_tool --sweep --method
+rollback --delay 2`):
+
+| Round trip | 0 | 50 | 100 | 150 | 200 | 250 | 300 ms |
+|---|---|---|---|---|---|---|---|
+| Opponent's keys | 33 | 36 | 60 | 84 | 110 | 134 | 162 ms |
+| My keys | 33 | 33 | 33 | 33 | 33 | 34 | 39 ms |
+| Mean rollback | 0 | 1.1 | 1.6 | 3.1 | 4.6 | 6.0 | 6.6 ticks |
+| Waits at the limit | 0 | 0 | 0 | 0 | 4 | 94 | 845 |
+
+Past about 200 ms, the limit of 8 is reached and players wait: their own keys
+start to show late.
+
+- 83 tests pass in all four builds. The smoke check passes with
+  `--method rollback`.
+
+**Found**
+- *The limit already brings a late player level.* A peer that starts first
+  plays its 8 allowed ticks, then waits for the other's first keys: a 3 or
+  10 tick head start is gone within a second, with or without the advantage
+  exchange. That exchange matters only for a lead smaller than the limit minus
+  the trip, or with a larger limit: with a limit of 20 and a 10 tick late
+  start, the lead stays 10 ticks for good without it (the late player never
+  rolls back, the early one does all of it), and drops to 0 within 3 seconds
+  with it. Tested both ways. At step 6, real clocks drift: this is when it
+  will matter.
+- *A desync is noticed within 8 ticks by both peers* (test with a state
+  changed on purpose on one machine). The hash in packets gives a tick at or
+  after the first wrong one; comparing the two hash logs gives the exact tick.
+  On two real machines, these logs are files to compare.
+
+**Failed**
+- *The first rollback test crashed.* Two measures still read the screen through
+  the server clients, which do not exist with rollback. They now go through
+  `Session::view`.
+- *"Every rollback is one trip deep" was wrong once per match.* The last key
+  change can be found out after the end of the match, when no new tick is
+  played any more: fewer ticks to play again. The test allows it for the last
+  one only.
+- *Comparing advantages tick by tick made players wait for nothing.* Jitter
+  and losses move the newest input received by one tick: with a 10 tick late
+  start, each peer waited once without reason after they were level. The
+  advantages are now averaged over the second before comparing.
+
+**Decisions**
+- Peer to peer with the same conditions per link as the server methods (user's
+  choice); the journal and the README must say so.
+- Limit 8 ticks, then wait (user's choice, as GGPO by default).
+- No smoothing of the opponent's jumps (user's choice): it would hide what is
+  measured, and is graphics polish.
+- The guess is the last keys of the unbroken run received, as in GGPO; keys
+  received past a gap are used, but do not change the guess.
+- Each packet carries the last 8 inputs, not every input not yet acknowledged.
+  An input is then lost for good only if 8 packets in a row are, about once in
+  10^10 at 5% loss; the peers would then wait forever. Acknowledgements are
+  left for step 6 if real losses come in bursts.
+- Default input delay: **to be chosen by the user** from the table above.
