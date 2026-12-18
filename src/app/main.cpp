@@ -1,12 +1,15 @@
 #include <raylib.h>
 #include <rlgl.h>
 
+#include <array>
 #include <chrono>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "app/tick_clock.hpp"
 #include "bots/random_inputs.hpp"
@@ -24,13 +27,14 @@ constexpr int kArenaHeight = sim::kArenaHeight / sim::kUnitsPerPixel;
 constexpr int kViewWidth = kArenaWidth * 2 / 3;
 constexpr int kViewHeight = kArenaHeight * 2 / 3;
 constexpr int kGap = 4;
-constexpr int kStatusHeight = 84;
+constexpr int kStatusHeight = 110;
 constexpr int kWindowWidth = 2 * kViewWidth + kGap;
 constexpr int kWindowHeight = kViewHeight + kStatusHeight;
 
 constexpr const char* kPlayerNames[sim::kPlayerCount] = {"Blue", "Red"};
 constexpr std::uint32_t kSmokeTicks = 240;
 constexpr std::uint64_t kSmokeSeed = 2026;
+constexpr std::uint32_t kFrameTicks = 600;  // 10 seconds of video.
 
 enum class Mode { kPlay, kRecord, kReplay, kSmoke };
 
@@ -63,14 +67,30 @@ Vector2 pixels(sim::Vec2 v) {
     return {pixels(v.x), pixels(v.y)};
 }
 
+// One of the two halves of the window: what one player sees in one game.
+struct View {
+    const methods::Session* game;
+    int viewer;
+    const char* method;  // Shown in the title in --compare, else nullptr.
+};
+
+const char* keys_text(sim::PlayerInput keys) {
+    return TextFormat("keys: %s%s%s%s%s", (keys.buttons & sim::kUp) != 0 ? "up " : "",
+                      (keys.buttons & sim::kDown) != 0 ? "down " : "",
+                      (keys.buttons & sim::kLeft) != 0 ? "left " : "",
+                      (keys.buttons & sim::kRight) != 0 ? "right " : "",
+                      (keys.buttons & sim::kFire) != 0 ? "fire" : "");
+}
+
 // Draws what this player sees, plus hollow circles where the players really are
 // on the server: the gap between the two is the latency.
-void draw_view(const methods::Session& game, int viewer, bool finished) {
+void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys) {
     constexpr Color kColors[sim::kPlayerCount] = {BLUE, RED};
+    const methods::Session& game = *view.game;
+    const int viewer = view.viewer;
     const sim::State& seen = game.screen(viewer);
     const sim::State& real = game.server_state();
 
-    const int left = viewer * (kViewWidth + kGap);
     BeginScissorMode(left, 0, kViewWidth, kViewHeight);
     BeginMode2D({.offset = {static_cast<float>(left), 0.0F},
                  .target = {0.0F, 0.0F},
@@ -92,16 +112,22 @@ void draw_view(const methods::Session& game, int viewer, bool finished) {
         const Vector2 real_center = pixels(real.players[i].position);
         DrawCircleLinesV(real_center, pixels(sim::kPlayerRadius), GRAY);
     }
-    DrawText(TextFormat("%s's screen", kPlayerNames[viewer]), 12, 10, 24, kColors[viewer]);
+    if (view.method != nullptr) {
+        DrawText(TextFormat("%s's screen, %s", kPlayerNames[viewer], view.method), 12, 10, 24,
+                 kColors[viewer]);
+    } else {
+        DrawText(TextFormat("%s's screen", kPlayerNames[viewer]), 12, 10, 24, kColors[viewer]);
+    }
+    DrawText(keys_text(keys), 12, 40, 24, GRAY);
     DrawText(TextFormat("%d - %d", seen.players[0].score, seen.players[1].score),
              kArenaWidth / 2 - 30, 10, 30, DARKGRAY);
     // Ticks ahead of the server (+) or behind it (-).
-    const methods::Screen& view = game.view(viewer);
+    const methods::Screen& screen = game.view(viewer);
     const auto from_server = [&](std::uint32_t tick) {
         return static_cast<long long>(tick) - static_cast<long long>(real.tick);
     };
     DrawText(TextFormat("ticks from the server: you %+lld, opponent %+lld",
-                        from_server(view.state.tick), from_server(view.opponent_tick)),
+                        from_server(screen.state.tick), from_server(screen.opponent_tick)),
              12, kArenaHeight - 32, 24, GRAY);
     if (finished) {
         DrawText("end", kArenaWidth / 2 - 20, kArenaHeight / 2, 30, DARKGRAY);
@@ -114,41 +140,51 @@ double milliseconds(int ticks) {
     return ticks * 1000.0 / sim::kTicksPerSecond;
 }
 
-// Delay between a key and the screen: the last one and the mean so far.
-const char* delay_text(const methods::PlayerMetrics& metrics) {
-    if (metrics.own_delays.empty()) {
-        return "key to screen: nothing measured yet";
-    }
+double mean_ms(const std::vector<int>& delays) {
     double total = 0.0;
-    for (const int delay : metrics.own_delays) {
+    for (const int delay : delays) {
         total += milliseconds(delay);
     }
-    return TextFormat("key to screen: last %.0f ms, mean %.0f ms over %zu changes",
-                      milliseconds(metrics.own_delays.back()),
-                      total / static_cast<double>(metrics.own_delays.size()),
-                      metrics.own_delays.size());
+    return delays.empty() ? 0.0 : total / static_cast<double>(delays.size());
 }
 
-void draw(const methods::Session& game, const cli::Options& options, bool finished) {
+void draw(const std::array<View, 2>& views, const cli::Options& options, bool finished,
+          const sim::Inputs& pressed) {
     ClearBackground(DARKGRAY);
-    for (int player = 0; player < sim::kPlayerCount; ++player) {
-        draw_view(game, player, finished);
-        const int left = player * (kViewWidth + kGap) + 10;
-        DrawText(delay_text(game.metrics(player)), left, kViewHeight + 30, 20, RAYWHITE);
-        const net::Stats& up = game.stats_to_server(player);
-        const net::Stats& down = game.stats_to_client(player);
+    for (int side = 0; side < 2; ++side) {
+        const View& view = views[side];
+        const methods::Session& game = *view.game;
+        const int viewer = view.viewer;
+        const int left = side * (kViewWidth + kGap);
+        draw_view(view, left, finished, pressed[viewer]);
+
+        const int x = left + 10;
+        // What this player sees: their own keys, and the opponent's.
+        DrawText(TextFormat("key to screen, mean: yours %.0f ms, opponent's %.0f ms",
+                            mean_ms(game.metrics(viewer).own_delays),
+                            mean_ms(game.metrics(1 - viewer).opponent_delays)),
+                 x, kViewHeight + 30, 20, RAYWHITE);
+        const methods::PlayerMetrics& metrics = game.metrics(viewer);
+        DrawText(TextFormat("corrections: %zu, jumps: yours %d, opponent's %d",
+                            game.client_metrics(viewer).corrections.size(), metrics.own_jumps,
+                            metrics.opponent_jumps),
+                 x, kViewHeight + 56, 20, LIGHTGRAY);
+        const net::Stats& up = game.stats_to_server(viewer);
+        const net::Stats& down = game.stats_to_client(viewer);
         DrawText(TextFormat("lost: %d of %d keys sent, %d of %d states received", up.lost, up.sent,
                             down.lost, down.sent),
-                 left, kViewHeight + 56, 20, LIGHTGRAY);
+                 x, kViewHeight + 82, 20, LIGHTGRAY);
     }
     const net::Conditions& conditions = options.conditions;
+    const methods::Settings& settings = options.settings;
     DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
-                        "reordered %d%%, seed %llu",
+                        "reordered %d%%, seed %llu, buffer %d, interpolation %d",
                         static_cast<double>(conditions.latency.count()) * 2.0 / 1000.0,
                         static_cast<double>(conditions.jitter.count()) / 1000.0,
                         conditions.loss_percent, conditions.duplicate_percent,
                         conditions.reorder_percent,
-                        static_cast<unsigned long long>(options.seed)),
+                        static_cast<unsigned long long>(options.seed), settings.buffer_ticks,
+                        settings.interpolation_ticks),
              10, kViewHeight + 6, 20, RAYWHITE);
 }
 
@@ -164,25 +200,43 @@ bool save_frame(const char* path) {
 
 struct Arguments {
     Mode mode = Mode::kPlay;
-    const char* path = nullptr;  // Unused in kPlay.
+    const char* path = nullptr;    // Unused in kPlay.
+    bool compare = false;          // Blue's screen with naive and with prediction.
+    const char* frames = nullptr;  // Directory for one image per tick, or nullptr.
     cli::Options network;
 };
 
 std::optional<Arguments> parse_arguments(std::span<const char* const> arguments) {
     Arguments result;
-    if (arguments.size() >= 2) {
+    while (!arguments.empty()) {
         const std::string_view name = arguments[0];
-        if (name == "--record") {
-            result.mode = Mode::kRecord;
-        } else if (name == "--replay") {
-            result.mode = Mode::kReplay;
-        } else if (name == "--smoke") {
-            result.mode = Mode::kSmoke;
+        if (name == "--compare") {
+            result.compare = true;
+            arguments = arguments.subspan(1);
+            continue;
         }
-        if (result.mode != Mode::kPlay) {
+        const bool takes_path = name == "--record" || name == "--replay" || name == "--smoke" ||
+                                name == "--frames";
+        if (!takes_path) {
+            break;
+        }
+        if (arguments.size() < 2) {
+            return std::nullopt;
+        }
+        if (name == "--frames") {
+            result.frames = arguments[1];
+        } else if (result.mode != Mode::kPlay) {
+            return std::nullopt;  // One of record, replay and smoke at most.
+        } else {
+            result.mode = name == "--record" ? Mode::kRecord
+                          : name == "--replay" ? Mode::kReplay
+                                               : Mode::kSmoke;
             result.path = arguments[1];
-            arguments = arguments.subspan(2);
         }
+        arguments = arguments.subspan(2);
+    }
+    if (result.frames != nullptr && (result.mode == Mode::kRecord || result.mode == Mode::kSmoke)) {
+        return std::nullopt;
     }
     const auto network = cli::parse_options(arguments);
     if (!network) {
@@ -199,8 +253,11 @@ int main(int argc, char** argv) {
     const std::optional<Arguments> arguments = parse_arguments(all.subspan(1));
     if (!arguments) {
         std::fprintf(stderr,
-                     "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>] "
-                     "[options]\n%s",
+                     "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
+                     "                   [--compare] [--frames <directory>] [options]\n"
+                     "  --compare  Blue's screen with the naive method, and with prediction\n"
+                     "  --frames   plays %u ticks, saving one image per tick\n%s",
+                     kFrameTicks,
                      cli::kUsage);
         return 2;
     }
@@ -222,11 +279,34 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    methods::Session game(arguments->network.conditions, arguments->network.seed,
-                       arguments->network.settings);
+    // In --compare, both games get the same keys and the same network luck:
+    // packet N is lost in one if and only if it is lost in the other.
+    std::vector<std::unique_ptr<methods::Session>> games;
+    const cli::Options& options = arguments->network;
+    const auto add_game = [&](methods::Method method) {
+        methods::Settings settings = options.settings;
+        settings.method = method;
+        games.push_back(std::make_unique<methods::Session>(options.conditions, options.seed, settings));
+    };
+    std::array<View, 2> views{};
+    if (arguments->compare) {
+        add_game(methods::Method::kNaive);
+        add_game(methods::Method::kPrediction);
+        views = {View{games[0].get(), 0, "naive"}, View{games[1].get(), 0, "prediction"}};
+    } else {
+        add_game(options.settings.method);
+        views = {View{games[0].get(), 0, nullptr}, View{games[0].get(), 1, nullptr}};
+    }
+    const methods::Session& game = *games[0];
+    const bool frames = arguments->frames != nullptr;
     const auto finished = [&] {
-        return mode == Mode::kSmoke ? game.elapsed_ticks() >= kSmokeTicks
-                                    : sim::match_over(game.server_state());
+        if (mode == Mode::kSmoke) {
+            return game.elapsed_ticks() >= kSmokeTicks;
+        }
+        if (frames) {
+            return game.elapsed_ticks() >= kFrameTicks;
+        }
+        return sim::match_over(game.server_state());
     };
 
     // A recording holds the keys the players pressed, tick by tick, and the
@@ -236,40 +316,57 @@ int main(int argc, char** argv) {
     bots::RandomInputs bots(kSmokeSeed);
     sim::State without_network = sim::initial_state();
     const auto pressed_keys = [&]() -> sim::Inputs {
-        switch (mode) {
-            case Mode::kReplay:
-                return game.elapsed_ticks() < recording.inputs.size()
-                           ? recording.inputs[game.elapsed_ticks()]
-                           : sim::Inputs{};
-            case Mode::kSmoke:
-                return bots.next();
-            default:
-                return {read_keyboard(kKeys[0]), read_keyboard(kKeys[1])};
+        if (mode == Mode::kReplay) {
+            return game.elapsed_ticks() < recording.inputs.size()
+                       ? recording.inputs[game.elapsed_ticks()]
+                       : sim::Inputs{};
         }
+        if (mode == Mode::kSmoke || frames) {
+            return bots.next();
+        }
+        if (arguments->compare) {
+            // Only Blue's screen is shown: Red is a bot.
+            return {read_keyboard(kKeys[0]), bots.next()[1]};
+        }
+        return {read_keyboard(kKeys[0]), read_keyboard(kKeys[1])};
     };
+    // When saving frames, time is one tick per frame, however long a frame
+    // takes to save.
+    const bool fixed_steps = mode == Mode::kSmoke || frames;
     app::TickClock clock;
     bool ok = true;
+    sim::Inputs pressed{};
+    std::uint32_t frame = 0;
     auto previous = std::chrono::steady_clock::now();
     while (!WindowShouldClose()) {
         const auto now = std::chrono::steady_clock::now();
-        const int ticks = clock.advance(
+        int ticks = clock.advance(
             std::chrono::duration_cast<std::chrono::nanoseconds>(now - previous).count());
         previous = now;
+        if (frames) {
+            ticks = 1;
+        }
 
-        for (int i = 0; i < ticks && !(mode == Mode::kSmoke && finished()); ++i) {
+        for (int i = 0; i < ticks && !(fixed_steps && finished()); ++i) {
             // After the end, time goes on so that both screens catch up.
-            const sim::Inputs pressed = pressed_keys();
+            pressed = pressed_keys();
             if (mode == Mode::kRecord && !sim::match_over(without_network)) {
                 without_network = sim::step(without_network, pressed);
                 recording.add(pressed, without_network);
             }
-            game.tick(pressed);
+            for (const auto& each : games) {
+                each->tick(pressed);
+            }
         }
 
-        const bool last = mode == Mode::kSmoke && finished();
+        const bool last = fixed_steps && finished();
         BeginDrawing();
-        draw(game, arguments->network, finished());
-        if (last) {
+        draw(views, options, finished(), pressed);
+        if (frames && frame < game.elapsed_ticks()) {
+            frame = game.elapsed_ticks();
+            ok = ok && save_frame(TextFormat("%s/frame_%05u.png", arguments->frames, frame));
+        }
+        if (mode == Mode::kSmoke && last) {
             ok = save_frame(arguments->path);
         }
         EndDrawing();
