@@ -181,3 +181,149 @@ decide with step 4, not done here.
   Replaying presses the same keys at the same times, through the network.
 - A key change superseded by another before reaching the server is counted as
   seen when the newer one is. Rare with the bots.
+
+## 2026-12-18: step 4, prediction, reconciliation, interpolation
+
+**What was built.** The game now runs in a `methods::Session`: two clients, a
+server and the two simulated networks, with the measures common to every
+method. Only the client changes between methods:
+
+- `NaiveClient` shows the newest state received, as before.
+- `PredictionClient` plays its own keys at once on a copy of the game
+  (prediction). When a newer state arrives, it starts again from it and plays
+  again the keys the server has not played yet (reconciliation). The opponent's
+  keys are guessed: the last ones the server played. The opponent is shown
+  `--interp` ticks behind the newest state received, so that a lost or late
+  state can be filled in between its neighbours (interpolation, never across a
+  new round).
+
+Each screen therefore mixes two moments: my circle in the present, the
+opponent in the past. Bullets can follow either; both are measured
+(`--bullets own`: mine in the present, the opponent's in the past with them;
+`--bullets all`: all in the present).
+
+**Server input buffer (shared by both methods).** Every packet now carries the
+last 8 inputs, and the server keeps a queue per player: it plays each input once,
+in order, `--buffer` ticks after the first input received would have let it.
+When an input is still missing, it plays a copy of the previous one.
+At 150 ms and 5% loss, seeds 1 to 8, inputs missed per match (both players):
+
+| Buffer | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| Missed inputs | 1,651 | 161 | 8.9 | 0.4 |
+| Naive key to screen, mean | 191.1 ms | 182.5 ms | 199.0 ms | 215.5 ms |
+
+The default is 2 ticks. **The naive reference is re-measured with it: 199 ms
+mean** (seeds 1 to 8), instead of 168 ms without buffer at step 3. The step 3
+measure also counted inputs the server never played (see below).
+
+**Measures.** For every change of keys: the ticks until the player's own screen
+shows it, and until the opponent's screen does. On each screen: jumps (a circle
+moving more than twice its speed in one tick, a new round aside), corrections
+of the player's own circle, ticks where the opponent waits for a late state
+(holds), and two bullet measures: when I am hit, the distance on my screen
+from my circle to the nearest opponent bullet the tick before (hit gap); when
+an opponent bullet appears, its distance to the opponent's circle (spawn gap).
+
+**Proof.** `latency_delay_tool` at 150 ms, 10 ms jitter, 5% loss, 1% duplicates,
+1% reordered, seeds 1 to 8, same bot keys; means per match, both players
+together. Full results: [docs/data/step4-sweep.csv](data/step4-sweep.csv).
+
+| Method (buffer 2) | My keys on my screen | My keys on the opponent's | Opponent jumps | Own jumps | Corrections |
+|---|---|---|---|---|---|
+| Naive | 199.0 ms | 199.1 ms | 76.5 | 74.2 | 0 |
+| Prediction, interp 2 | **0 ms** | 228.3 ms | **0.4** | 2.9 | 4.2 |
+
+The interpolation delay trades smoothness for delay on the opponent:
+
+| Interp (ticks) | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| Opponent on my screen, mean | 200.2 ms | 212.1 ms | 228.3 ms | 244.9 ms | 261.5 ms |
+| Holds per match | 2,333 | 279 | 14.0 | 0.6 | 0 |
+| Opponent jumps per match | 44.1 | 8.9 | 0.4 | 0 | 0 |
+
+With interp 2, seeds 4, 5 and 7 show one opponent jump each over a whole match;
+with interp 3, none of the 8 seeds does.
+
+With prediction, the server buffer no longer delays my own keys, only what the
+opponent sees of me, and corrections: 318 per match with no buffer (each
+missed input moves my circle), 9.9 with 1, 4.2 with 2, 4.0 with 3.
+
+The two bullet views, with bots that aim at the opponent they see (below):
+
+| | Hit gap, median | Spawn gap, median |
+|---|---|---|
+| Naive | 27.9 px | 0 px |
+| Prediction, opponent's bullets in the past | **135.2 px** | 0 px |
+| Prediction, all bullets in the present | 28.0 px | **55.5 px** |
+
+In the past, I am hit by a bullet that is still 135 px away on my screen. In the
+present, bullets touch me when they hit, but appear out of nowhere about 55 px in
+front of the opponent who fired them. There is no free choice: it is the price of
+showing my circle and the opponent's at two different moments.
+
+**Video.** [docs/media/compare.mp4](media/compare.mp4), 10 s: Blue's screen with
+the naive method on the left, with prediction on the right, same keys and same
+network luck. Hollow circles are the server's positions: on the left Blue
+follows its own, on the right it leads it. Made with:
+
+```
+latency_app --compare --frames <dir>
+ffmpeg -framerate 60 -i <dir>/frame_%05d.png -c:v libx264 -crf 28 -pix_fmt yuv420p compare.mp4
+```
+
+- 69 tests pass in all four builds. The smoke check passes.
+
+**Found**
+- *Mispredicted hits are the big corrections.* Corrections of 250 to 290 px:
+  my prediction plays a hit on the opponent the server never played (the
+  opponent dodged). The round restarts on my screen, my circle jumps to its
+  start, then back when the server's state arrives. With aiming bots: 28
+  corrections per match, 179 px on average, 7.5 own jumps.
+- *First-packet luck, twice.* The server sets its pace on the first input it
+  receives, and the client sets the opponent's pace on the first state. When
+  that packet was early, everything after it is one tick tighter: seed 1 misses
+  56 inputs with buffer 2, other seeds 0 to 4; one player sees the opponent 1
+  tick later than in naive instead of 2. An adaptive buffer would fix it;
+  deferred to step 6, where real clocks also drift.
+- *The random bots never hit each other.* Zero hits over a whole match, so the
+  hit gap could not be measured. `bots::Aimer` walks towards the opponent it
+  sees on its own screen and fires. Its keys depend on the screen, so they
+  differ between methods: it scores 35 hits per match in naive and 65 with
+  prediction. That is a property of this bot, not a result about the methods.
+
+**Failed**
+- *My delay measure counted inputs the server never played.* A key change was
+  "seen" once the server reported an input tick at or after it, even when the
+  server had played a copy of the previous input instead. Seed 1 without buffer
+  showed a mean of 152 ms with 6,621 inputs missed; the truth is 337 ms, with
+  a maximum of 1.2 s. A change now counts as seen only if the input played is
+  the one pressed.
+- *Jumps at a new round.* I first excused moves that land exactly on the start
+  position. When the state of the hit is lost, the circle reappears at its
+  start plus one tick of movement, and counted as a jump (2 to 15 per match with
+  aiming bots). Each circle on screen now carries the rounds played in the state
+  it comes from; a move is excused only when that number goes up. A round taken
+  back (a hit guessed wrong) still counts: the player sees it.
+- *Holds after the end.* The first count showed 240 holds on a perfect network:
+  the 120 ticks after the match, when no newer state will ever come. Not
+  counted any more.
+- *Three test expectations.* With the buffer, the naive median became 12 ticks
+  instead of 11, and two seeds no longer gave two different games (the buffer
+  absorbs the network's luck): tests rewritten to check the network stats
+  instead. With prediction, I expected the opponent exactly 2 ticks later than
+  in naive; first-packet luck gives 1 or 2.
+- *The app printed "4294967290 behind".* With prediction my circle is ahead of
+  the server; the unsigned difference wrapped. The window now shows both
+  signed: "you +6, opponent -7".
+
+**Decisions**
+- One server, with an input queue, for both methods; buffer 2 ticks by default.
+- Prediction is the default method of the app and the tools.
+- The opponent's keys are guessed as the last ones played. The opponent is
+  shown 2 ticks behind the newest state by default.
+- Hits are predicted like everything else; not predicting them is left for
+  later (it would remove the big corrections but show hits late).
+- Interpolation is in integers, between two states received; never across a new
+  round; the bullet slots are matched by velocity.
+- The score shown is the server's newest, never predicted.
