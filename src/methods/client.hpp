@@ -38,7 +38,7 @@ struct Screen {
 }
 
 struct ClientMetrics {
-    // Prediction: for each correction, how far the player's own circle moved
+    // Prediction and rollback: for each correction, how far the player's own circle moved
     // from where it would have been without news from the server, in pixels.
     std::vector<double> corrections;
     // Prediction: ticks where the opponent was not shown at the next tick,
@@ -47,6 +47,13 @@ struct ClientMetrics {
     // Prediction: ticks where the opponent was shown between two states
     // received, because the state of that tick was lost or late.
     int opponent_interpolated = 0;
+    // Rollback: for each return to the past, the number of ticks played again.
+    std::vector<int> rollbacks;
+    // Rollback: ticks where the player waited instead of playing a tick,
+    // because it had played as many ticks with guessed keys as allowed
+    // (limit), or because it ran ahead of the opponent (sync).
+    int limit_waits = 0;
+    int sync_waits = 0;
 };
 
 // The part of a method that runs on a player's machine, after its keys have

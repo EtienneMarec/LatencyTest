@@ -7,6 +7,8 @@ namespace methods {
 enum class Method : std::uint8_t {
     kNaive,       // The screen shows the newest state from the server.
     kPrediction,  // Own keys played at once; the opponent shown in the past.
+    kRollback,    // No server: each player plays the whole game, guesses the
+                  // opponent's keys and plays again the ticks guessed wrong.
 };
 
 // With prediction, each screen mixes two moments: the player's own circle is
@@ -30,6 +32,18 @@ struct Settings {
     // All in the present by default: a bullet then touches the player it
     // hits, at the cost of appearing ahead of the opponent who fires it.
     BulletView bullets = BulletView::kAllPredicted;
+    // Rollback: ticks between a key press and the game tick it is played at.
+    // Each one delays the player's own keys, and gives the opponent's keys one
+    // more tick to arrive before they are needed.
+    int input_delay_ticks = 0;
+    // Rollback: the most ticks a player may play with guessed keys. Past it,
+    // the player waits for the opponent's keys. At most kMaxRollbackLimit.
+    int rollback_limit = 8;
+    // Rollback: player 1 starts this many ticks after player 0. Tests how the
+    // players get back in step.
+    int late_start_ticks = 0;
 };
+
+inline constexpr int kMaxRollbackLimit = 30;
 
 }  // namespace methods

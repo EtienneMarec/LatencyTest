@@ -2,6 +2,7 @@ add_library(latency_methods STATIC
     client.hpp
     naive.cpp naive.hpp
     prediction.cpp prediction.hpp
+    rollback.cpp rollback.hpp
     server.cpp server.hpp
     session.cpp session.hpp
     settings.hpp)
