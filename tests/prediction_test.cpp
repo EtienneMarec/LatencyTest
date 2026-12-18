@@ -212,3 +212,18 @@ TEST_CASE("bullets: in the opponent's time, a player is hit by a bullet far away
     // The bullet shown is where it was about one round trip ago.
     CHECK(median(hit_gaps(own)) > 80.0);
 }
+
+TEST_CASE("with the default settings, the opponent never jumps at the target conditions") {
+    for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+        CAPTURE(seed);
+        methods::Session random(net::kTargetConditions, seed, methods::Settings{});
+        methods::Session aimed(net::kTargetConditions, seed, methods::Settings{});
+        play_match(random, 2026);
+        play_aimed_match(aimed);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            CAPTURE(player);
+            CHECK(random.metrics(player).opponent_jumps == 0);
+            CHECK(aimed.metrics(player).opponent_jumps == 0);
+        }
+    }
+}

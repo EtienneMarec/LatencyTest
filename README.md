@@ -19,8 +19,9 @@ At 150 ms round trip and 5% loss:
 
 - [x] my character reacts on the very next frame (prediction: 0 ticks between a
       key and the screen);
-- [ ] the opponent moves without visible teleporting: no displayed move larger
-      than twice the maximum speed in one frame;
+- [x] the opponent moves without visible teleporting: no displayed move larger
+      than twice the maximum speed in one frame (prediction with the default
+      settings: none in 16 bot matches);
 - [ ] both machines end in exactly the same state, compared at the last
       confirmed tick once every message has arrived;
 - [ ] a single command produces the charts comparing the three methods.
@@ -33,7 +34,7 @@ At 150 ms round trip and 5% loss:
 | 1 | Deterministic simulation, input recording and replay | 10,000 ticks, same hash with two compilers, Debug and Release |
 | 2 | Simulated network, split screen | same seed, same fate for each of 10,000 packets, with two compilers, Debug and Release |
 | 3 | Naive version with a server | delay between a key and the screen follows the round trip: 167.9 ms on average at 150 ms and 5% loss (199 ms with the server buffer added in step 4) |
-| 4 | Prediction, reconciliation, interpolation | own keys on screen at once instead of 199 ms; opponent jumps per match down from 76 to 0.4, for 29 ms more delay on the opponent; [video](docs/media/compare.mp4) |
+| 4 | Prediction, reconciliation, interpolation | own keys on screen at once instead of 199 ms; opponent jumps per match down from 76 to 0, for 46 ms more delay on the opponent; [video](docs/media/compare.mp4) |
 | 5 | Rollback with desync detection | |
 | 6 | Real UDP | |
 | 7 | Automated measurements | |

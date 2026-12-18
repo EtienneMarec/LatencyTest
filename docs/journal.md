@@ -320,10 +320,18 @@ ffmpeg -framerate 60 -i <dir>/frame_%05d.png -c:v libx264 -crf 28 -pix_fmt yuv42
 **Decisions**
 - One server, with an input queue, for both methods; buffer 2 ticks by default.
 - Prediction is the default method of the app and the tools.
-- The opponent's keys are guessed as the last ones played. The opponent is
-  shown 2 ticks behind the newest state by default.
-- Hits are predicted like everything else; not predicting them is left for
-  later (it would remove the big corrections but show hits late).
+- The opponent's keys are guessed as the last ones played.
+- Defaults chosen after the measures: the opponent is shown **3 ticks** behind
+  the newest state (the smallest delay with no opponent jump, for 17 ms more
+  than 2 ticks), and **all bullets in the present** (a bullet touches the
+  player it hits; appearing ahead of the shooter was judged the lesser evil).
+  With these defaults, seeds 1 to 8: no opponent jump in any of the 8 random
+  and 8 aimed matches; opponent shown 244.5 ms late with aiming bots, spawn
+  gap median 59 px, hit gap median 28 px. A test checks the jumps on seeds 1
+  to 4. The video was made again with them.
+- Hits are predicted like everything else, so a wrong guess still undoes a
+  round on screen (6.4 own jumps per match with aiming bots). Not predicting
+  them would show hits late; left to rollback (step 5).
 - Interpolation is in integers, between two states received; never across a new
   round; the bullet slots are matched by velocity.
 - The score shown is the server's newest, never predicted.

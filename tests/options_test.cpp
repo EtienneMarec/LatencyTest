@@ -12,14 +12,15 @@ TEST_CASE("without options, the network has the target conditions") {
     CHECK(options->conditions.latency == 75ms);
     CHECK(options->conditions.loss_percent == 5);
     CHECK(options->settings.method == methods::Method::kPrediction);
-    CHECK(options->settings.bullets == methods::BulletView::kOwnPredicted);
+    CHECK(options->settings.interpolation_ticks == 3);
+    CHECK(options->settings.bullets == methods::BulletView::kAllPredicted);
 }
 
 TEST_CASE("options are read, and the round trip is split in two") {
     const std::vector<const char*> arguments{"--rtt",       "101", "--jitter",  "3", "--loss", "0",
                                              "--duplicate", "7",   "--reorder", "8", "--seed", "99",
                                              "--buffer",    "3",   "--interp",  "4", "--method", "naive",
-                                             "--bullets",   "all"};
+                                             "--bullets",   "own"};
     const auto options = cli::parse_options(arguments);
     REQUIRE(options.has_value());
     CHECK(options->conditions.latency == 50'500us);
@@ -31,7 +32,7 @@ TEST_CASE("options are read, and the round trip is split in two") {
     CHECK(options->settings.buffer_ticks == 3);
     CHECK(options->settings.interpolation_ticks == 4);
     CHECK(options->settings.method == methods::Method::kNaive);
-    CHECK(options->settings.bullets == methods::BulletView::kAllPredicted);
+    CHECK(options->settings.bullets == methods::BulletView::kOwnPredicted);
 }
 
 TEST_CASE("wrong options are refused") {

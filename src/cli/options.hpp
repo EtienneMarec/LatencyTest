@@ -25,8 +25,8 @@ inline constexpr const char* kUsage =
     "  --seed 1         same seed, same luck\n"
     "  --buffer 2       ticks the server keeps inputs before playing them\n"
     "  --method prediction  naive or prediction\n"
-    "  --interp 2       prediction: ticks the opponent is shown behind the newest state\n"
-    "  --bullets own    prediction: bullets shown in the present: own, or all\n";
+    "  --interp 3       prediction: ticks the opponent is shown behind the newest state\n"
+    "  --bullets all    prediction: bullets shown in the present: all, or own\n";
 
 // Reads "--name value" pairs. Returns nothing if any of them is wrong.
 [[nodiscard]] std::optional<Options> parse_options(std::span<const char* const> arguments);

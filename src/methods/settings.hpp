@@ -24,9 +24,12 @@ struct Settings {
     int buffer_ticks = 2;
     // Prediction: how far behind the newest state received the opponent is
     // shown, in ticks, so that a late or lost state can be waited for or
-    // filled in.
-    int interpolation_ticks = 2;
-    BulletView bullets = BulletView::kOwnPredicted;
+    // filled in. 3 is the smallest with no opponent jump at the target
+    // conditions (docs/journal.md, step 4).
+    int interpolation_ticks = 3;
+    // All in the present by default: a bullet then touches the player it
+    // hits, at the cost of appearing ahead of the opponent who fires it.
+    BulletView bullets = BulletView::kAllPredicted;
 };
 
 }  // namespace methods
