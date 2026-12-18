@@ -11,7 +11,8 @@ add_executable(latency_tests
     server_test.cpp
     sim_test.cpp
     snapshot_test.cpp
-    tick_clock_test.cpp)
+    tick_clock_test.cpp
+    udp_test.cpp)
 target_link_libraries(latency_tests PRIVATE
     latency_bots latency_cli latency_methods latency_net latency_protocol latency_replay latency_sim
     doctest::doctest latency_warnings)
