@@ -12,7 +12,8 @@ void NaiveClient::update(std::uint32_t /*tick*/, sim::PlayerInput /*pressed*/,
                    .opponent_tick = message.state.tick,
                    .input_ticks = message.input_ticks,
                    .inputs = message.inputs,
-                   .times_hit = message.state.players[1 - player_].score};
+                   .times_hit = message.state.players[1 - player_].score,
+                   .rounds = {rounds_played(message.state), rounds_played(message.state)}};
     }
 }
 

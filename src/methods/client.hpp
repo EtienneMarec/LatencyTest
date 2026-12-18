@@ -23,7 +23,19 @@ struct Screen {
     // How many times the viewer has been hit, as far as the state their own
     // circle comes from knows. Used to measure hits only.
     std::uint16_t times_hit = 0;
+    // For each player, the rounds played in the state their circle comes
+    // from. Used to tell a new round from a jump.
+    std::array<int, sim::kPlayerCount> rounds{};
 };
+
+// Rounds played so far: each hit starts a new one.
+[[nodiscard]] inline int rounds_played(const sim::State& state) {
+    int rounds = 0;
+    for (const sim::Player& player : state.players) {
+        rounds += player.score;
+    }
+    return rounds;
+}
 
 struct ClientMetrics {
     // Prediction: for each correction, how far the player's own circle moved

@@ -23,20 +23,12 @@ sim::Vec2 between(sim::Vec2 a, sim::Vec2 b, std::int64_t num, std::int64_t den) 
     return {mix(a.x, b.x), mix(a.y, b.y)};
 }
 
-int total_score(const sim::State& state) {
-    int total = 0;
-    for (const sim::Player& player : state.players) {
-        total += player.score;
-    }
-    return total;
-}
-
 // The state at a tick between two received ones, a.tick < tick < b.tick.
 protocol::StateMessage interpolate(const protocol::StateMessage& a,
                                    const protocol::StateMessage& b, std::uint32_t tick) {
     protocol::StateMessage result = a;  // Everything not moved comes from the older one.
     result.state.tick = tick;
-    if (total_score(a.state) != total_score(b.state)) {
+    if (rounds_played(a.state) != rounds_played(b.state)) {
         return result;  // A round started in between: do not slide across the arena.
     }
     const std::int64_t num = tick - a.state.tick;
@@ -159,6 +151,8 @@ void PredictionClient::compose(std::uint32_t tick, sim::PlayerInput pressed) {
     const protocol::StateMessage past = opponent_view();
 
     Screen screen{.state = past.state, .opponent_tick = past.state.tick};
+    screen.rounds[player_] = rounds_played(predicted_);
+    screen.rounds[opponent_] = rounds_played(past.state);
     sim::State& shown = screen.state;
     shown.tick = predicted_.tick;
     shown.players[player_] = predicted_.players[player_];

@@ -143,13 +143,15 @@ void Session::measure_screen(int viewer) {
     const sim::State& after = now.state;
     PlayerMetrics& metrics = player.metrics;
 
-    static const sim::State kStart = sim::initial_state();
+    // A new round puts the circle back at its start: not a jump. A round
+    // taken back, when a hit was guessed wrong, is one.
     for (int shown = 0; shown < sim::kPlayerCount; ++shown) {
         const sim::Vec2 from = before.players[shown].position;
         const sim::Vec2 to = after.players[shown].position;
         const double moved = distance_in_pixels(from, to);
         const double limit = 2.0 * sim::kPlayerSpeed / sim::kUnitsPerPixel;
-        if (moved > limit && to != kStart.players[shown].position) {
+        const bool new_round = now.rounds[shown] > player.last_screen.rounds[shown];
+        if (moved > limit && !new_round) {
             ++(shown == viewer ? metrics.own_jumps : metrics.opponent_jumps);
         }
     }
