@@ -10,10 +10,11 @@
 
 namespace replay {
 
-// A game from its initial state: the inputs of every tick, and the hash of the
+// A game from its initial state: its rules, the inputs of every tick, and the hash of the
 // state each tick produced. The inputs are enough to play it again; the hashes
 // tell which tick went wrong, not merely that something did.
 struct Recording {
+    sim::Rules rules{};
     std::vector<sim::Inputs> inputs;
     std::vector<std::uint64_t> hashes;
 

@@ -164,7 +164,7 @@ private:
     Server server_;
     std::array<std::unique_ptr<Client>, sim::kPlayerCount> clients_;  // Null with rollback.
     std::array<std::unique_ptr<RollbackPeer>, sim::kPlayerCount> peers_;  // Rollback only.
-    sim::State reference_ = sim::initial_state();  // Rollback only: see true_state().
+    sim::State reference_;  // Rollback only: see true_state().
     std::array<Player, sim::kPlayerCount> players_;
     std::array<net::SimulatedNetwork, sim::kPlayerCount> networks_;
     WorkClock clock_ = nullptr;

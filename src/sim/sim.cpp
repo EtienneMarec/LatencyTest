@@ -104,8 +104,9 @@ private:
 
 }  // namespace
 
-State initial_state() {
+State initial_state(Rules rules) {
     State state;
+    state.rules = rules;
     state.players[0].position = {kArenaWidth / 4, kArenaHeight / 2};
     state.players[0].facing = {1, 0};
     state.players[1].position = {3 * kArenaWidth / 4, kArenaHeight / 2};
@@ -132,7 +133,7 @@ State step(const State& state, const Inputs& inputs) {
     const bool first_hits = any_hit(next.bullets[0], next.players[1]);
     const bool second_hits = any_hit(next.bullets[1], next.players[0]);
     if (first_hits || second_hits) {
-        State round = initial_state();
+        State round = initial_state(next.rules);
         round.tick = next.tick;
         round.players[0].score =
             static_cast<std::uint16_t>(next.players[0].score + (first_hits ? 1 : 0));
@@ -150,7 +151,10 @@ std::uint64_t hash_state(const State& state) {
     // The bindings list every field on purpose. Adding one to a struct breaks
     // the build here, so no field can be forgotten.
     Fnv1a hash;
-    const auto& [tick, players, all_bullets] = state;
+    const auto& [rules, tick, players, all_bullets] = state;
+    const auto& [weapon, arena] = rules;
+    hash.add(static_cast<std::uint32_t>(weapon));
+    hash.add(static_cast<std::uint32_t>(arena));
     hash.add(tick);
     for (const Player& player : players) {
         const auto& [position, facing, cooldown, score] = player;

@@ -85,3 +85,18 @@ TEST_CASE("a peer with another input delay is refused") {
     REQUIRE(a->refused().has_value());
     CHECK(*a->refused() == "the other player plays with an input delay of 3 ticks");
 }
+
+TEST_CASE("a peer playing other rules is refused") {
+    online::Config other = config(1);
+    other.settings.rules.weapon = sim::Weapon::kHitscan;
+    const auto a = open(config(0));
+    const auto b = open(other);
+    for (int tick = 1; tick <= 60; ++tick) {
+        a->poll(at_tick(tick));
+        b->poll(at_tick(tick));
+    }
+    CHECK_FALSE(a->connected());
+    CHECK_FALSE(b->connected());
+    REQUIRE(a->refused().has_value());
+    CHECK(*a->refused() == "the other player plays another weapon or arena");
+}

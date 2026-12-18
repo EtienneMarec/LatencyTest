@@ -34,6 +34,32 @@ inline constexpr std::uint8_t kFireCooldownTicks = 20;
 // 20 ticks never has more than 7 in flight.
 inline constexpr int kMaxBulletsPerPlayer = 8;
 
+// --- Rules of a match ---------------------------------------------------------
+// Chosen before the match and the same on every machine. The defaults are the
+// game of steps 0 to 7.
+
+enum class Weapon : std::uint8_t {
+    kBullets,  // Slow bullets that can be dodged.
+    kHitscan,  // An instant shot along the aim.
+};
+
+enum class Arena : std::uint8_t {
+    kOpen,      // No walls.
+    kWalls,     // Pillars to hide behind, for full matches.
+    kPeek,      // One corner: a player holds it, the other walks out.
+    kCrossing,  // Two covers: a player runs across the open lane between them.
+};
+
+inline constexpr int kWeaponCount = 2;
+inline constexpr int kArenaCount = 4;
+
+struct Rules {
+    Weapon weapon = Weapon::kBullets;
+    Arena arena = Arena::kOpen;
+
+    bool operator==(const Rules&) const = default;
+};
+
 // --- Inputs ------------------------------------------------------------------
 
 enum Button : std::uint8_t {
@@ -85,6 +111,7 @@ using Bullets = std::array<Bullet, kMaxBulletsPerPlayer>;
 // Everything the game needs to compute the next tick, and nothing else.
 // When adding a field, hash_state() stops compiling until it is hashed too.
 struct State {
+    Rules rules{};
     std::uint32_t tick = 0;
     std::array<Player, kPlayerCount> players;
     std::array<Bullets, kPlayerCount> bullets;  // Indexed by shooter.
@@ -97,7 +124,8 @@ static_assert(std::is_trivially_copyable_v<State>);
 
 // --- Functions ---------------------------------------------------------------
 
-[[nodiscard]] State initial_state();
+// The state of a new match, and of every new round: each hit starts one.
+[[nodiscard]] State initial_state(Rules rules = {});
 
 // Returns the state one tick later. Same arguments, same result, always.
 // Keeps simulating past the end of the match: stopping is up to the caller.

@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "sim/sim.hpp"
+
 namespace methods {
 
 enum class Method : std::uint8_t {
@@ -33,6 +35,8 @@ enum class BulletView : std::uint8_t {
 // What can be tuned in a method, the network aside.
 struct Settings {
     Method method = Method::kPrediction;
+    // The game itself: weapon and arena. Every machine plays the same rules.
+    sim::Rules rules{};
     // How long the server keeps inputs before playing them, in ticks. See
     // Server.
     int buffer_ticks = 2;

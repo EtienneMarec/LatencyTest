@@ -109,7 +109,7 @@ private:
 
     std::uint32_t frame_ = 0;  // Keys taken so far.
     bool took_keys_ = false;
-    sim::State state_ = sim::initial_state();
+    sim::State state_;
     std::array<sim::State, kKeptStates> states_{};  // By tick % kKeptStates.
 
     std::uint32_t confirmed_ = 0;

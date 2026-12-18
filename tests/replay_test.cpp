@@ -10,10 +10,11 @@
 
 namespace {
 
-replay::Recording record_bots(std::uint64_t seed, int ticks) {
+replay::Recording record_bots(std::uint64_t seed, int ticks, sim::Rules rules = {}) {
     bots::RandomInputs bots(seed);
     replay::Recording recording;
-    sim::State state = sim::initial_state();
+    recording.rules = rules;
+    sim::State state = sim::initial_state(rules);
     for (int i = 0; i < ticks; ++i) {
         const sim::Inputs inputs = bots.next();
         state = sim::step(state, inputs);
@@ -74,7 +75,7 @@ TEST_CASE("the 10,000-tick game exercises the rules") {
 
 TEST_CASE("the game is the same for every compiler and configuration") {
     // Recorded once. Change it only when the rules change on purpose.
-    CHECK(record_bots(2026, 10'000).hashes.back() == 0x5D0EEB11CCB7A154U);
+    CHECK(record_bots(2026, 10'000).hashes.back() == 0x49667868E946F774U);
 }
 
 TEST_CASE("a divergence is reported at the exact tick") {
@@ -98,6 +99,20 @@ TEST_CASE("a recording survives a round trip through a file") {
     REQUIRE(replay::save(recording, file.path));
 
     CHECK(replay::load(file.path) == recording);
+}
+
+TEST_CASE("a recording keeps its rules, and is replayed with them") {
+    const TemporaryFile file;
+    const sim::Rules rules{.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kWalls};
+    replay::Recording recording = record_bots(7, 300, rules);
+    REQUIRE(replay::save(recording, file.path));
+    const auto loaded = replay::load(file.path);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->rules == rules);
+    CHECK_FALSE(replay::first_divergence(*loaded).has_value());
+
+    recording.rules = {};  // The same keys in another game: the hashes differ at once.
+    CHECK(replay::first_divergence(recording) == std::size_t{0});
 }
 
 TEST_CASE("damaged or missing files are refused") {

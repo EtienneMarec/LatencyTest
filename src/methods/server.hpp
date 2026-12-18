@@ -27,7 +27,8 @@ struct ServerMetrics {
 // inputs and adds the same delay to everything.
 class Server {
 public:
-    explicit Server(int buffer_ticks) : buffer_ticks_(buffer_ticks) {}
+    explicit Server(int buffer_ticks, sim::Rules rules = {})
+        : buffer_ticks_(buffer_ticks), state_(sim::initial_state(rules)) {}
 
     void receive(int player, const protocol::InputMessage& message);
 
@@ -60,7 +61,7 @@ private:
     sim::PlayerInput take(int player);
 
     int buffer_ticks_;
-    sim::State state_ = sim::initial_state();
+    sim::State state_;
     sim::Inputs inputs_{};
     std::array<Queue, sim::kPlayerCount> queues_;
 };

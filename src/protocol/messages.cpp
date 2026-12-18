@@ -17,7 +17,7 @@ enum Kind : std::uint8_t {
 
 // Changed whenever a message's layout changes, so that two different builds
 // refuse to play together.
-constexpr std::uint8_t kProtocolVersion = 1;
+constexpr std::uint8_t kProtocolVersion = 2;
 
 constexpr std::uint8_t kAllButtons = sim::kUp | sim::kDown | sim::kLeft | sim::kRight | sim::kFire;
 
@@ -37,7 +37,7 @@ std::vector<std::uint8_t> encode(const InputMessage& message) {
 }
 
 // Layout: kind, u32 input tick per player, buttons per player, then the state
-// as snapshot.hpp writes it. 43 to 299 bytes.
+// as snapshot.hpp writes it. 45 to 301 bytes.
 std::vector<std::uint8_t> encode(const StateMessage& message) {
     util::ByteWriter out;
     out.u8(kState);
@@ -69,12 +69,15 @@ std::vector<std::uint8_t> encode(const PeerMessage& message) {
     return out.bytes();
 }
 
-// Layout: kind, u8 protocol version, u8 input delay. 3 bytes.
+// Layout: kind, u8 protocol version, u8 input delay, u8 weapon, u8 arena.
+// 5 bytes.
 std::vector<std::uint8_t> encode(const HelloMessage& message) {
     util::ByteWriter out;
     out.u8(kHello);
     out.u8(kProtocolVersion);
     out.u8(message.input_delay_ticks);
+    out.u8(static_cast<std::uint8_t>(message.rules.weapon));
+    out.u8(static_cast<std::uint8_t>(message.rules.arena));
     return out.bytes();
 }
 
@@ -160,6 +163,12 @@ std::optional<HelloMessage> decode_hello(std::span<const std::uint8_t> bytes) {
     }
     HelloMessage message;
     message.input_delay_ticks = in.u8();
+    const std::uint8_t weapon = in.u8();
+    const std::uint8_t arena = in.u8();
+    if (weapon >= sim::kWeaponCount || arena >= sim::kArenaCount) {
+        return std::nullopt;
+    }
+    message.rules = {static_cast<sim::Weapon>(weapon), static_cast<sim::Arena>(arena)};
     if (!in.complete()) {
         return std::nullopt;
     }

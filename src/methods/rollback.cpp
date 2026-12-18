@@ -27,7 +27,8 @@ RollbackPeer::RollbackPeer(int player, const Settings& settings)
       used_(sim::kMatchTicks + 1),
       // The inputs of the first ticks are empty on both machines: known.
       contiguous_(std::min(delay_, sim::kMatchTicks)),
-      newest_received_(contiguous_) {
+      newest_received_(contiguous_),
+      state_(sim::initial_state(settings.rules)) {
     settings_.rollback_limit = std::clamp(settings.rollback_limit, 1, kMaxRollbackLimit);
     for (std::uint32_t tick = 1; tick <= contiguous_; ++tick) {
         known_[tick] = 1;

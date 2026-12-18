@@ -52,7 +52,12 @@ protocol::StateMessage interpolate(const protocol::StateMessage& a,
 }  // namespace
 
 PredictionClient::PredictionClient(int player, const Settings& settings)
-    : player_(player), opponent_(1 - player), settings_(settings) {}
+    : player_(player),
+      opponent_(1 - player),
+      settings_(settings),
+      predicted_(sim::initial_state(settings.rules)) {
+    screen_.state = predicted_;
+}
 
 void PredictionClient::update(std::uint32_t tick, sim::PlayerInput pressed,
                               std::span<const protocol::StateMessage> received) {
@@ -128,7 +133,7 @@ sim::Inputs PredictionClient::inputs_with(sim::PlayerInput own) const {
 // if it has not arrived yet.
 protocol::StateMessage PredictionClient::opponent_view() {
     if (states_.empty() || opponent_tick_ < 1) {
-        return {.state = sim::initial_state()};
+        return {.state = sim::initial_state(settings_.rules)};
     }
     const std::uint32_t newest = states_.rbegin()->first;
     std::uint32_t target = static_cast<std::uint32_t>(opponent_tick_);

@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
     if (all.size() >= 2 && std::string_view(all[1]) == "--udp") {
         return app::run_online(all.subspan(2));
     }
-    const std::optional<Arguments> arguments = parse_arguments(all.subspan(1));
+    std::optional<Arguments> arguments = parse_arguments(all.subspan(1));
     if (!arguments) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
@@ -217,6 +217,7 @@ int main(int argc, char** argv) {
             return 2;
         }
         recording = *std::move(loaded);
+        arguments->network.settings.rules = recording.rules;  // Replay the same game.
     }
 
     SetConfigFlags(FLAG_VSYNC_HINT);
@@ -263,7 +264,8 @@ int main(int argc, char** argv) {
     // it. Replaying presses the same keys at the same times, through the
     // network: the result differs from the recording as soon as there is delay.
     bots::RandomInputs bots(kSmokeSeed);
-    sim::State without_network = sim::initial_state();
+    recording.rules = options.settings.rules;
+    sim::State without_network = sim::initial_state(options.settings.rules);
     const auto pressed_keys = [&]() -> sim::Inputs {
         if (mode == Mode::kReplay) {
             return game.elapsed_ticks() < recording.inputs.size()

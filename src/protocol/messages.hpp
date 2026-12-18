@@ -62,6 +62,7 @@ struct PeerMessage {
 // depend on it.
 struct HelloMessage {
     std::uint8_t input_delay_ticks = 0;
+    sim::Rules rules{};
 
     bool operator==(const HelloMessage&) const = default;
 };

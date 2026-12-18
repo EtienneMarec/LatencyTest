@@ -18,8 +18,28 @@ TEST_CASE("a state survives a trip through bytes, for a whole game") {
         state = sim::step(state, bots.next());
     }
     // Well under the ~1200 bytes that fit in one internet packet.
-    CHECK(largest > 32);
-    CHECK(largest <= 288);
+    CHECK(largest > 34);
+    CHECK(largest <= 290);
+}
+
+TEST_CASE("the rules travel with the state") {
+    for (int weapon = 0; weapon < sim::kWeaponCount; ++weapon) {
+        for (int arena = 0; arena < sim::kArenaCount; ++arena) {
+            const sim::State state = sim::initial_state({static_cast<sim::Weapon>(weapon),
+                                                         static_cast<sim::Arena>(arena)});
+            CHECK(protocol::decode(protocol::encode(state)) == state);
+        }
+    }
+}
+
+TEST_CASE("unknown rules are refused") {
+    auto bytes = protocol::encode(sim::initial_state());
+    REQUIRE(protocol::decode(bytes).has_value());
+    bytes[0] = sim::kWeaponCount;
+    CHECK_FALSE(protocol::decode(bytes).has_value());
+    bytes[0] = 0;
+    bytes[1] = sim::kArenaCount;
+    CHECK_FALSE(protocol::decode(bytes).has_value());
 }
 
 TEST_CASE("damaged bytes are refused") {

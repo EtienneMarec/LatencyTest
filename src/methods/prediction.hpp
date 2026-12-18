@@ -56,7 +56,7 @@ private:
     std::map<std::uint32_t, protocol::StateMessage> states_;  // Received, by tick.
     std::deque<Unconfirmed> unconfirmed_;  // Own keys the server has not played.
     sim::PlayerInput opponent_guess_;      // The opponent's last known keys.
-    sim::State predicted_ = sim::initial_state();
+    sim::State predicted_;
 
     // Tick of the state the opponent is shown from, if every state arrived in
     // time. Set by the first state, then one more each tick.

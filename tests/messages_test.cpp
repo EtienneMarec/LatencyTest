@@ -115,9 +115,11 @@ TEST_CASE("a peer message is not read as another kind, nor cut short") {
 }
 
 TEST_CASE("a hello message survives a trip through bytes, and checks the version") {
-    const protocol::HelloMessage hello{.input_delay_ticks = 2};
+    const protocol::HelloMessage hello{
+        .input_delay_ticks = 2,
+        .rules = {.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kCrossing}};
     auto bytes = protocol::encode(hello);
-    CHECK(bytes.size() == 3);
+    CHECK(bytes.size() == 5);
     CHECK(protocol::decode_hello(bytes) == hello);
     CHECK_FALSE(protocol::decode_peer(bytes).has_value());
     CHECK_FALSE(protocol::decode_hello(protocol::encode(protocol::PeerMessage{.tick = 1})).has_value());
@@ -126,6 +128,9 @@ TEST_CASE("a hello message survives a trip through bytes, and checks the version
     bytes = protocol::encode(hello);
     bytes.push_back(0);
     CHECK_FALSE(protocol::decode_hello(bytes).has_value());
-    bytes.resize(2);
+    bytes.resize(4);
+    CHECK_FALSE(protocol::decode_hello(bytes).has_value());
+    bytes = protocol::encode(hello);
+    bytes[4] = sim::kArenaCount;  // No such arena.
     CHECK_FALSE(protocol::decode_hello(bytes).has_value());
 }

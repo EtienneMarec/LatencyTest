@@ -8,7 +8,9 @@ namespace methods {
 // is. Nothing is guessed, so the screen is always one round trip late.
 class NaiveClient final : public Client {
 public:
-    explicit NaiveClient(int player) : player_(player) {}
+    explicit NaiveClient(int player, sim::Rules rules = {}) : player_(player) {
+        screen_.state = sim::initial_state(rules);
+    }
 
     void update(std::uint32_t tick, sim::PlayerInput pressed,
                 std::span<const protocol::StateMessage> received) override;

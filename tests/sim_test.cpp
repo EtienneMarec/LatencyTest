@@ -213,3 +213,16 @@ TEST_CASE("the match lasts 60 seconds") {
     CHECK_FALSE(match_over(state));
     CHECK(match_over(step(state, hold(0))));
 }
+
+TEST_CASE("the rules stay the same for the whole match, new rounds included") {
+    CHECK(initial_state().rules == Rules{});
+    // Open arena: Blue fires straight at Red, who stands still, and hits.
+    const Rules rules{.weapon = Weapon::kHitscan, .arena = Arena::kOpen};
+    State state = initial_state(rules);
+    CHECK(state.rules == rules);
+    for (int i = 0; i < 120 && state.players[0].score == 0; ++i) {
+        state = step(state, hold(kFire, 0));
+    }
+    REQUIRE(state.players[0].score == 1);
+    CHECK(state.rules == rules);
+}

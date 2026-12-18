@@ -20,12 +20,15 @@ sim::Vec2 read_vec2(util::ByteReader& in) {
 
 }  // namespace
 
-// Layout: u32 tick, then for each player: position, facing (2 bytes), cooldown,
-// score, one bit per bullet slot in use, and those bullets. 32 to 288 bytes.
+// Layout: u8 weapon, u8 arena, u32 tick, then for each player: position,
+// facing (2 bytes), cooldown, score, one bit per bullet slot in use, and those
+// bullets. 34 to 290 bytes.
 std::vector<std::uint8_t> encode(const sim::State& state) {
     static_assert(sim::kMaxBulletsPerPlayer <= 8, "the slots must fit in one byte");
 
     util::ByteWriter out;
+    out.u8(static_cast<std::uint8_t>(state.rules.weapon));
+    out.u8(static_cast<std::uint8_t>(state.rules.arena));
     out.u32(state.tick);
     for (int i = 0; i < sim::kPlayerCount; ++i) {
         const sim::Player& player = state.players[i];
@@ -54,6 +57,12 @@ std::vector<std::uint8_t> encode(const sim::State& state) {
 std::optional<sim::State> decode(std::span<const std::uint8_t> bytes) {
     util::ByteReader in(bytes);
     sim::State state;
+    const std::uint8_t weapon = in.u8();
+    const std::uint8_t arena = in.u8();
+    if (weapon >= sim::kWeaponCount || arena >= sim::kArenaCount) {
+        return std::nullopt;
+    }
+    state.rules = {static_cast<sim::Weapon>(weapon), static_cast<sim::Arena>(arena)};
     state.tick = in.u32();
     for (int i = 0; i < sim::kPlayerCount; ++i) {
         sim::Player& player = state.players[i];

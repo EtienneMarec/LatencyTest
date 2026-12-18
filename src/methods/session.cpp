@@ -15,7 +15,7 @@ namespace {
 std::unique_ptr<Client> make_client(int player, const Settings& settings) {
     switch (settings.method) {
         case Method::kNaive:
-            return std::make_unique<NaiveClient>(player);
+            return std::make_unique<NaiveClient>(player, settings.rules);
         case Method::kPrediction:
             return std::make_unique<PredictionClient>(player, settings);
         case Method::kRollback:
@@ -44,9 +44,10 @@ Session::Session(const net::Conditions& conditions, std::uint64_t seed, const Se
 
 Session::Session(const net::Conditions& conditions, util::Random seeds, const Settings& settings)
     : settings_(settings),
-      server_(settings.buffer_ticks),
+      server_(settings.buffer_ticks, settings.rules),
       clients_{make_client(0, settings), make_client(1, settings)},
       peers_{make_peer(0, settings), make_peer(1, settings)},
+      reference_(sim::initial_state(settings.rules)),
       networks_{{{conditions, seeds.next()}, {conditions, seeds.next()}}} {
     if (rollback()) {
         // The keys of the first ticks are empty on both machines.

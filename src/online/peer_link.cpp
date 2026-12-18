@@ -55,12 +55,17 @@ void PeerLink::poll(net::Time now) {
     now_ = now;
     impaired_.advance_to(now_);
     const protocol::HelloMessage hello{
-        .input_delay_ticks = static_cast<std::uint8_t>(config_.settings.input_delay_ticks)};
+        .input_delay_ticks = static_cast<std::uint8_t>(config_.settings.input_delay_ticks),
+        .rules = config_.settings.rules};
     while (const auto packet = impaired_.receive()) {
         if (const auto message = protocol::decode_peer(*packet)) {
             received_.push_back(*message);
             connected_ = true;
         } else if (const auto other = protocol::decode_hello(*packet)) {
+            if (other->rules != hello.rules) {
+                refused_ = "the other player plays another weapon or arena";
+                continue;
+            }
             if (*other != hello) {
                 refused_ = "the other player plays with an input delay of " +
                            std::to_string(other->input_delay_ticks) + " ticks";
