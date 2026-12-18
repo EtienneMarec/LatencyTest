@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/online.hpp"
 #include "app/tick_clock.hpp"
 #include "app/view.hpp"
 #include "bots/random_inputs.hpp"
@@ -190,12 +191,16 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
 
 int main(int argc, char** argv) {
     const std::span<const char* const> all(argv, static_cast<std::size_t>(argc));
+    if (all.size() >= 2 && std::string_view(all[1]) == "--udp") {
+        return app::run_online(all.subspan(2));
+    }
     const std::optional<Arguments> arguments = parse_arguments(all.subspan(1));
     if (!arguments) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
                      "                   [--compare [--left <method>]] [--frames <directory>]\n"
                      "                   [options]\n"
+                     "       latency_app --udp ...  (latency_app --udp alone for help)\n"
                      "  --compare  Blue's screen with the --left method (naive), and with --method\n"
                      "  --frames   plays %u ticks, saving one image per tick\n%s",
                      kFrameTicks,
