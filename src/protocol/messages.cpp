@@ -11,6 +11,7 @@ namespace {
 enum Kind : std::uint8_t {
     kInput = 1,
     kState = 2,
+    kPeer = 3,
 };
 
 constexpr std::uint8_t kAllButtons = sim::kUp | sim::kDown | sim::kLeft | sim::kRight | sim::kFire;
@@ -45,6 +46,22 @@ std::vector<std::uint8_t> encode(const StateMessage& message) {
     const std::vector<std::uint8_t> state = encode(message.state);
     bytes.insert(bytes.end(), state.begin(), state.end());
     return bytes;
+}
+
+// Layout: kind, u32 tick, u8 count, count buttons bytes newest first, i8
+// advantage, u32 hash tick, u64 hash. 20 to 27 bytes.
+std::vector<std::uint8_t> encode(const PeerMessage& message) {
+    util::ByteWriter out;
+    out.u8(kPeer);
+    out.u32(message.tick);
+    out.u8(message.count);
+    for (int i = 0; i < message.count; ++i) {
+        out.u8(message.inputs[i].buttons);
+    }
+    out.u8(static_cast<std::uint8_t>(message.advantage));
+    out.u32(message.hash_tick);
+    out.u64(message.hash);
+    return out.bytes();
 }
 
 std::optional<InputMessage> decode_input(std::span<const std::uint8_t> bytes) {
@@ -93,6 +110,32 @@ std::optional<StateMessage> decode_state(std::span<const std::uint8_t> bytes) {
         return std::nullopt;
     }
     message.state = *state;
+    return message;
+}
+
+std::optional<PeerMessage> decode_peer(std::span<const std::uint8_t> bytes) {
+    util::ByteReader in(bytes);
+    if (in.u8() != kPeer) {
+        return std::nullopt;
+    }
+    PeerMessage message;
+    message.tick = in.u32();
+    message.count = in.u8();
+    if (message.count < 1 || message.count > kInputHistory || message.count > message.tick) {
+        return std::nullopt;
+    }
+    for (int i = 0; i < message.count; ++i) {
+        message.inputs[i].buttons = in.u8();
+        if ((message.inputs[i].buttons & ~kAllButtons) != 0) {
+            return std::nullopt;
+        }
+    }
+    message.advantage = static_cast<std::int8_t>(in.u8());
+    message.hash_tick = in.u32();
+    message.hash = in.u64();
+    if (!in.complete()) {
+        return std::nullopt;
+    }
     return message;
 }
 

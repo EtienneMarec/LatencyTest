@@ -73,3 +73,43 @@ TEST_CASE("cut messages are refused") {
         CHECK_FALSE(protocol::decode_state(std::span(state).first(size)).has_value());
     }
 }
+
+TEST_CASE("a peer message survives a trip through bytes") {
+    protocol::PeerMessage message{
+        .tick = 70'000, .count = 2, .advantage = -3, .hash_tick = 69'990, .hash = 0x0123'4567'89AB'CDEF};
+    message.inputs[0] = {sim::kDown | sim::kFire};
+    message.inputs[1] = {sim::kRight};
+    const auto bytes = protocol::encode(message);
+    CHECK(bytes.size() == 21);
+    CHECK(protocol::decode_peer(bytes) == message);
+
+    message.count = protocol::kInputHistory;
+    message.advantage = 127;
+    CHECK(protocol::encode(message).size() == 27);
+    CHECK(protocol::decode_peer(protocol::encode(message)) == message);
+}
+
+TEST_CASE("a peer message follows the same input rules as an input message") {
+    protocol::PeerMessage message{.tick = 2, .count = 2};
+    CHECK(protocol::decode_peer(protocol::encode(message)).has_value());
+    message.count = 3;
+    CHECK_FALSE(protocol::decode_peer(protocol::encode(message)).has_value());
+    message.count = 1;
+    message.inputs[0].buttons = 0x80;
+    CHECK_FALSE(protocol::decode_peer(protocol::encode(message)).has_value());
+}
+
+TEST_CASE("a peer message is not read as another kind, nor cut short") {
+    const auto peer = protocol::encode(protocol::PeerMessage{.tick = 9, .count = 8, .hash = 1});
+    const auto input = protocol::encode(protocol::InputMessage{.tick = 9, .count = 8});
+    CHECK_FALSE(protocol::decode_input(peer).has_value());
+    CHECK_FALSE(protocol::decode_state(peer).has_value());
+    CHECK_FALSE(protocol::decode_peer(input).has_value());
+    REQUIRE(protocol::decode_peer(peer).has_value());
+    for (std::size_t size = 0; size < peer.size(); ++size) {
+        CHECK_FALSE(protocol::decode_peer(std::span(peer).first(size)).has_value());
+    }
+    auto longer = peer;
+    longer.push_back(0);
+    CHECK_FALSE(protocol::decode_peer(longer).has_value());
+}

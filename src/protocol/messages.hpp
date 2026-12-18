@@ -36,11 +36,33 @@ struct StateMessage {
     bool operator==(const StateMessage&) const = default;
 };
 
+// Peer to peer, for rollback: the sender's latest inputs, as in InputMessage,
+// but counted in game ticks (the tick each input is played at, input delay
+// included), plus what the two peers need to stay together.
+struct PeerMessage {
+    std::uint32_t tick = 0;  // Game tick of inputs[0]. Game ticks start at 1.
+    std::uint8_t count = 1;  // 1 to kInputHistory, and never more than tick.
+    // Newest first: inputs[i] is played at tick - i. Unused slots stay empty.
+    std::array<sim::PlayerInput, kInputHistory> inputs{};
+    // How many ticks the sender's inputs are ahead of the receiver's inputs it
+    // has received. Each peer compares it with its own view to find out
+    // whether it runs ahead of the other.
+    std::int8_t advantage = 0;
+    // Hash of the sender's state at hash_tick, a tick both peers' inputs are
+    // known for. 0: none yet. Used to detect a desynchronization.
+    std::uint32_t hash_tick = 0;
+    std::uint64_t hash = 0;
+
+    bool operator==(const PeerMessage&) const = default;
+};
+
 [[nodiscard]] std::vector<std::uint8_t> encode(const InputMessage& message);
 [[nodiscard]] std::vector<std::uint8_t> encode(const StateMessage& message);
+[[nodiscard]] std::vector<std::uint8_t> encode(const PeerMessage& message);
 
 // Return nothing if the bytes are not a valid message of that kind.
 [[nodiscard]] std::optional<InputMessage> decode_input(std::span<const std::uint8_t> bytes);
 [[nodiscard]] std::optional<StateMessage> decode_state(std::span<const std::uint8_t> bytes);
+[[nodiscard]] std::optional<PeerMessage> decode_peer(std::span<const std::uint8_t> bytes);
 
 }  // namespace protocol
