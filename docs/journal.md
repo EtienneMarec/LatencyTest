@@ -427,8 +427,8 @@ start to show late.
 **Found**
 - *The limit already brings a late player level.* A peer that starts first
   plays its 8 allowed ticks, then waits for the other's first keys: a 3 or
-  10 tick head start is gone within a second, with or without the advantage
-  exchange. That exchange matters only for a lead smaller than the limit minus
+  10 tick head start is down to 1 tick within half a second and gone within
+  2 seconds, with or without the advantage exchange. That exchange matters only for a lead smaller than the limit minus
   the trip, or with a larger limit: with a limit of 20 and a 10 tick late
   start, the lead stays 10 ticks for good without it (the late player never
   rolls back, the early one does all of it), and drops to 0 within 3 seconds
