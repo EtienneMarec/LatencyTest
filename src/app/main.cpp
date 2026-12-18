@@ -203,7 +203,8 @@ bool save_frame(const char* path) {
 struct Arguments {
     Mode mode = Mode::kPlay;
     const char* path = nullptr;    // Unused in kPlay.
-    bool compare = false;          // Blue's screen with naive and with --method.
+    bool compare = false;          // Blue's screen with --left and with --method.
+    methods::Method left = methods::Method::kNaive;
     const char* frames = nullptr;  // Directory for one image per tick, or nullptr.
     cli::Options network;
 };
@@ -215,6 +216,23 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
         if (name == "--compare") {
             result.compare = true;
             arguments = arguments.subspan(1);
+            continue;
+        }
+        if (name == "--left") {
+            if (arguments.size() < 2) {
+                return std::nullopt;
+            }
+            const std::string_view method = arguments[1];
+            if (method == "naive") {
+                result.left = methods::Method::kNaive;
+            } else if (method == "prediction") {
+                result.left = methods::Method::kPrediction;
+            } else if (method == "rollback") {
+                result.left = methods::Method::kRollback;
+            } else {
+                return std::nullopt;
+            }
+            arguments = arguments.subspan(2);
             continue;
         }
         const bool takes_path = name == "--record" || name == "--replay" || name == "--smoke" ||
@@ -256,8 +274,9 @@ int main(int argc, char** argv) {
     if (!arguments) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
-                     "                   [--compare] [--frames <directory>] [options]\n"
-                     "  --compare  Blue's screen with the naive method, and with --method\n"
+                     "                   [--compare [--left <method>]] [--frames <directory>]\n"
+                     "                   [options]\n"
+                     "  --compare  Blue's screen with the --left method (naive), and with --method\n"
                      "  --frames   plays %u ticks, saving one image per tick\n%s",
                      kFrameTicks,
                      cli::kUsage);
@@ -281,8 +300,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // In --compare, both games get the same keys and the same network luck:
-    // packet N is lost in one if and only if it is lost in the other.
+    // In --compare, both games get the same keys and the same network seed.
+    // Between two server methods, packet N is lost in one if and only if it is
+    // lost in the other; rollback has one link instead of two, so its luck
+    // differs.
     std::vector<std::unique_ptr<methods::Session>> games;
     const cli::Options& options = arguments->network;
     const auto add_game = [&](methods::Method method) {
@@ -292,9 +313,9 @@ int main(int argc, char** argv) {
     };
     std::array<View, 2> views{};
     if (arguments->compare) {
-        add_game(methods::Method::kNaive);
+        add_game(arguments->left);
         add_game(options.settings.method);
-        views = {View{games[0].get(), 0, "naive"},
+        views = {View{games[0].get(), 0, methods::name(arguments->left)},
                  View{games[1].get(), 0, methods::name(options.settings.method)}};
     } else {
         add_game(options.settings.method);
