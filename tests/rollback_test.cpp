@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <deque>
 #include <vector>
 
@@ -144,4 +145,69 @@ TEST_CASE("same seed, same rollback game") {
     CHECK(a.peer(0).confirmed_hashes() == b.peer(0).confirmed_hashes());
     CHECK(a.client_metrics(0).rollbacks == b.client_metrics(0).rollbacks);
     CHECK(a.metrics(1).own_delays == b.metrics(1).own_delays);
+}
+
+TEST_CASE("a desync is found, and the hash logs give its exact tick") {
+    methods::Session game(net::kTargetConditions, 1, rollback(0));
+    bots::RandomInputs bots(1);
+    for (int i = 0; i < 1000; ++i) {
+        game.tick(bots.next());
+    }
+    REQUIRE_FALSE(game.peer(0).desync_tick().has_value());
+    REQUIRE_FALSE(game.peer(1).desync_tick().has_value());
+    const std::uint32_t first_wrong = game.peer(0).confirmed_tick() + 1;
+    game.inject_desync_for_test(0);
+
+    // Each packet carries the hash of the sender's newest confirmed tick:
+    // both peers notice within about a round trip.
+    int waited = 0;
+    while (!(game.peer(0).desync_tick() && game.peer(1).desync_tick()) && waited < 60) {
+        game.tick(bots.next());
+        ++waited;
+    }
+    MESSAGE("desync noticed by both peers after ", waited, " ticks");
+    CHECK(waited <= 15);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        CHECK(*game.peer(player).desync_tick() >= first_wrong);
+    }
+
+    // Not every hash crosses the network; the logs hold them all.
+    const std::vector<std::uint64_t>& a = game.peer(0).confirmed_hashes();
+    const std::vector<std::uint64_t>& b = game.peer(1).confirmed_hashes();
+    const std::size_t common = std::min(a.size(), b.size());
+    const auto [mismatch, unused] = std::mismatch(a.begin(), a.begin() + common, b.begin());
+    CHECK(static_cast<std::uint32_t>(mismatch - a.begin()) + 1 == first_wrong);
+    CHECK(game.peer(1).state() != game.peer(0).state());
+}
+
+TEST_CASE("a player who runs ahead waits until both are level") {
+    // With a limit of 20, waiting at the limit cannot catch a 10 tick lead:
+    // only the advantage exchange can.
+    const auto lead_after = [](bool time_sync, int ticks) {
+        methods::Settings settings = rollback(0, 20);
+        settings.late_start_ticks = 10;
+        settings.time_sync = time_sync;
+        methods::Session game(net::kTargetConditions, 1, settings);
+        bots::RandomInputs bots(1);
+        for (int i = 0; i < ticks; ++i) {
+            game.tick(bots.next());
+        }
+        return static_cast<int>(game.peer(0).newest_input_tick()) -
+               static_cast<int>(game.peer(1).newest_input_tick());
+    };
+    CHECK(lead_after(false, 600) == 10);
+    CHECK(std::abs(lead_after(true, 300)) <= 1);
+    CHECK(std::abs(lead_after(true, 600)) <= 1);
+}
+
+TEST_CASE("after a late start, the match still ends on the same state") {
+    methods::Settings settings = rollback(0);
+    settings.late_start_ticks = 10;
+    methods::Session game(net::kTargetConditions, 2, settings);
+    play_match(game, 2);
+    CHECK(game.peer(0).state() == game.true_state());
+    CHECK(game.peer(1).state() == game.true_state());
+    CHECK(game.peer(0).confirmed_hashes() == game.peer(1).confirmed_hashes());
+    // With the default limit, the player who started first waits at the limit.
+    CHECK(game.client_metrics(0).limit_waits >= 10);
 }
