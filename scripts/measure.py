@@ -1,4 +1,4 @@
-"""Remakes every step 7 number and chart with one command.
+"""Remakes every step 7 and step 10 number and chart with one command.
 
     python scripts/measure.py              build, measure, plot
     python scripts/measure.py --plots-only plot from the CSV files already there
@@ -10,6 +10,10 @@ rollback, then draws the charts from the random bots' matches.
 Writes docs/data/step7-grid.csv (the same bytes every run),
 docs/data/step7-timing.csv and docs/data/step7-rollback-cost.csv (times, which
 change from run to run), and docs/media/step7-*.png.
+
+Step 10: plays the rewind sweep (prediction, rule present then rewind with
+limits from 0 to 1,000 ms) into docs/data/step10-rewind.csv (the same bytes
+every run) and draws docs/media/step10-rewind.png.
 """
 
 import argparse
@@ -29,6 +33,7 @@ TOOLS = ROOT / "build" / "msvc" / "src" / "tools" / "Release"
 GRID = DATA / "step7-grid.csv"
 TIMING = DATA / "step7-timing.csv"
 ROLLBACK_COST = DATA / "step7-rollback-cost.csv"
+REWIND = DATA / "step10-rewind.csv"
 
 METHODS = ["naive", "prediction", "rollback"]
 LABELS = {"naive": "Naive", "prediction": "Prediction", "rollback": "Rollback"}
@@ -57,6 +62,7 @@ def measure():
     DATA.mkdir(parents=True, exist_ok=True)
     run([TOOLS / "latency_delay_tool.exe", "--grid", "--timing", TIMING], GRID)
     run([TOOLS / "latency_bench.exe"], ROLLBACK_COST)
+    run([TOOLS / "latency_hit_tool.exe", "--sweep"], REWIND)
 
 
 def read(path):
@@ -190,6 +196,99 @@ def plot():
                 fontsize=8, color=TEXT_SECONDARY, ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.04, 1, 0.97))
     path = MEDIA / "step7-rollback-cost.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+    plot_rewind(plt)
+
+
+REWIND_LIMITS = [0, 50, 100, 150, 200, 300, 500, 800, 1000]
+REWIND_ARENAS = ["peek", "crossing", "walls"]
+# (this player's round trip, the opponent's): colour by ping, line by pair.
+REWIND_PLAYERS = [
+    ((30, 200), "30 ms player, against 200 ms", COLORS["naive"], "solid"),
+    ((200, 30), "200 ms player, against 30 ms", COLORS["prediction"], "solid"),
+    ((100, 200), "100 ms player, against 200 ms", COLORS["naive"], (0, (5, 3))),
+    ((200, 100), "200 ms player, against 100 ms", COLORS["prediction"], (0, (5, 3))),
+]
+# Numerator and denominator columns of each measure, summed over seeds and
+# seat orders before dividing.
+REWIND_MEASURES = [
+    ("seen hits refused (%)", "seen_refused", "shots_seen_hit"),
+    ("hits taken behind cover (%)", "hits_behind_cover", "hits_taken"),
+    ("rounds won (%)", "score", None),
+]
+
+
+def plot_rewind(plt):
+    totals = defaultdict(lambda: defaultdict(int))
+    for row in read(REWIND):
+        limit = -1 if row["hit_rule"] == "present" else int(row["rewind_limit_ms"])
+        key = (row["arena"], int(row["rtt_ms"]), int(row["opp_rtt_ms"]), limit)
+        for column in ("seen_refused", "shots_seen_hit", "hits_behind_cover", "hits_taken",
+                       "score"):
+            totals[key][column] += int(row[column])
+        totals[key]["rounds"] += int(row["rounds_moving"]) + int(row["rounds_holding"])
+
+    def share(key, numerator, denominator):
+        t = totals[key]
+        whole = t[denominator or "rounds"]
+        return 100.0 * t[numerator] / whole if whole else float("nan")
+
+    # The limits evenly spaced; "present" alone on the left.
+    xs = list(range(len(REWIND_LIMITS)))
+    present_x = -1.4
+    figure, axes = plt.subplots(len(REWIND_ARENAS), len(REWIND_MEASURES), sharex=True,
+                                sharey=True, figsize=(13, 3.6 * len(REWIND_ARENAS) + 1.2),
+                                squeeze=False)
+    for row_index, arena in enumerate(REWIND_ARENAS):
+        for column, (label, numerator, denominator) in enumerate(REWIND_MEASURES):
+            ax = axes[row_index][column]
+            for pair, _, color, style in REWIND_PLAYERS:
+                ys = [share((arena, *pair, limit), numerator, denominator)
+                      for limit in REWIND_LIMITS]
+                ax.plot(xs, ys, color=color, linestyle=style, linewidth=2,
+                        solid_capstyle="round", dash_capstyle="round", marker="o",
+                        markersize=4.5, markeredgecolor="white", markeredgewidth=1.2,
+                        clip_on=False, zorder=3)
+                ax.plot([present_x], [share((arena, *pair, -1), numerator, denominator)],
+                        color=color, marker="o", markersize=6,
+                        markeredgecolor="white", markeredgewidth=1.2, linestyle="none",
+                        clip_on=False, zorder=3)
+            ax.axvline((present_x + xs[0]) / 2, color=GRID_LINE, linewidth=1)
+            if row_index == 0:
+                ax.set_title(label, fontsize=10, color=TEXT)
+            if column == 0:
+                ax.set_ylabel(arena, fontsize=10.5, color=TEXT)
+            if row_index == len(REWIND_ARENAS) - 1:
+                ax.set_xlabel("rewind limit (ms)", fontsize=9, color=TEXT_SECONDARY)
+            ax.set_xticks([present_x] + xs)
+            ax.set_xticklabels(["present"] + [str(limit) for limit in REWIND_LIMITS])
+            ax.set_ylim(0, 100)
+            ax.set_xlim(present_x - 0.5, xs[-1] + 0.4)
+            ax.grid(axis="y", color=GRID_LINE, linewidth=1)
+            ax.set_axisbelow(True)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+            for side in ("left", "bottom"):
+                ax.spines[side].set_color(GRID_LINE)
+            ax.tick_params(colors=TEXT_SECONDARY, labelsize=8.5)
+    handles = [plt.Line2D([], [], color=color, linestyle=style, linewidth=2, marker="o",
+                          markersize=4.5) for _, _, color, style in REWIND_PLAYERS]
+    figure.legend(handles, [name for _, name, _, _ in REWIND_PLAYERS], loc="upper right",
+                  ncol=2, frameon=False, fontsize=9.5)
+    figure.suptitle("Rewind: who is right about a hit, by how far back the server may look",
+                    x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("Prediction, duelist bots, 5% loss, 10 ms jitter, buffer 2, interpolation 3; "
+            "8 seeds and both seat orders summed per point. A gap: no shot or no round to "
+            "count. Left of the line: the rule present, without rewind. Seen hits refused: of the shots the shooter's screen showed on target. "
+            "Behind cover: of the hits a player took, their whole circle hidden on their own "
+            "screen. Data: docs/data/step10-rewind.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.05, 1, 0.94), h_pad=2.2)
+    path = MEDIA / "step10-rewind.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")
