@@ -118,7 +118,7 @@ void Session::tick(const sim::Inputs& pressed) {
         record_work(kServerMachine, read_clock() - started);
         if (server_.state().tick != before.tick) {
             judge_real_tick(before, server_.state(),
-                            {server_.played_tick(0), server_.played_tick(1)});
+                            {server_.played_tick(0), server_.played_tick(1)}, server_.context());
             for (int player = 0; player < sim::kPlayerCount; ++player) {
                 if (const std::optional<int> ticks = server_.rewound(player)) {
                     ++players_[player].metrics.shots_rewound;
@@ -384,7 +384,8 @@ void Session::record_frame(int viewer) {
 }
 
 void Session::judge_real_tick(const sim::State& before, const sim::State& after,
-                              const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks) {
+                              const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks,
+                              const sim::HitContext& context) {
     const sim::Arena arena = after.rules.arena;
     for (int shooter = 0; shooter < sim::kPlayerCount; ++shooter) {
         const sim::Shot& shot = after.shots[shooter];
@@ -407,6 +408,17 @@ void Session::judge_real_tick(const sim::State& before, const sim::State& after,
         metrics.shots_seen_hit += seen ? 1 : 0;
         metrics.seen_refused += seen && !shot.hit ? 1 : 0;
         metrics.unseen_given += !seen && shot.hit ? 1 : 0;
+        if (seen && !shot.hit) {
+            const sim::Vec2 target =
+                context.target[shooter].value_or(before.players[1 - shooter].position);
+            const bool from_server = sim::ray_hits(shot.from, shot.aim, frame.opponent, arena);
+            const bool at_server = sim::ray_hits(frame.own, shot.aim, target, arena);
+            const RefusalCause cause = from_server && at_server ? kTogether
+                                       : from_server             ? kTargetElsewhere
+                                       : at_server               ? kShooterElsewhere
+                                                                 : kBothElsewhere;
+            ++metrics.refused_by_cause[cause];
+        }
     }
     if (after.round != before.round) {
         const int mover = sim::mover(arena, before.round);

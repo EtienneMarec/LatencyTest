@@ -17,6 +17,14 @@
 namespace methods {
 
 // Measured the same way for every method. 1 tick = 16.7 ms.
+// Why a shot seen on target was refused (see PlayerMetrics::refused_by_cause).
+enum RefusalCause : int {
+    kShooterElsewhere = 0,  // From the server's shooter, the target as shown is missed.
+    kTargetElsewhere = 1,   // From the shown shooter, the server's target is missed.
+    kBothElsewhere = 2,     // Either change alone misses.
+    kTogether = 3,          // Each change alone still hits; only both together miss.
+};
+
 struct PlayerMetrics {
     // About this player's key changes: the ticks until their own screen showed
     // them, and until the opponent's screen showed them.
@@ -49,6 +57,11 @@ struct PlayerMetrics {
     int seen_refused = 0;    // Seen on target, but missed.
     int unseen_given = 0;    // Seen off target, but hit.
     int shots_unjudged = 0;  // Pressed on a frame of an earlier round.
+    // Seen on target but missed, by what differs between the shooter's screen
+    // and the server: from where the server fired the ray (the shooter's own
+    // position), where it looked for the target, both, or neither alone.
+    // Index with RefusalCause.
+    std::array<int, 4> refused_by_cause{};
     // Under rewind: shots tested in the past, and how many ticks back each.
     // Shots dropped for an earlier round are in ServerMetrics.
     int shots_rewound = 0;
@@ -203,9 +216,11 @@ private:
     void measure_screen(int viewer);
     void record_frame(int viewer);
     // One tick of the real game, from `before` to `after`, played with the
-    // keys each player pressed at client_ticks[i] (0: none).
+    // keys each player pressed at client_ticks[i] (0: none), each shot
+    // looking for its target where `context` says (empty: the present).
     void judge_real_tick(const sim::State& before, const sim::State& after,
-                         const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks);
+                         const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks,
+                         const sim::HitContext& context = {});
     [[nodiscard]] std::int64_t read_clock() const { return clock_ != nullptr ? clock_() : 0; }
     void record_work(int machine, std::int64_t nanoseconds, int replayed_ticks = 0);
 

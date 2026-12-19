@@ -100,6 +100,7 @@ sim::HitContext Server::rewind(sim::Inputs& inputs) {
 
 protocol::StateMessage Server::tick() {
     rewound_ = {};
+    context_ = {};
     if (!sim::match_over(state_)) {
         sim::Inputs inputs;
         for (int player = 0; player < sim::kPlayerCount; ++player) {
@@ -112,6 +113,7 @@ protocol::StateMessage Server::tick() {
         inputs_ = inputs;
         const sim::State before = state_;
         state_ = sim::step(state_, inputs_, context);
+        context_ = context;
         for (int player = 0; player < sim::kPlayerCount; ++player) {
             if (state_.shots[player].fired && context.target[player]) {
                 rewound_[player] = static_cast<int>(before.tick - queues_[player].played_view);

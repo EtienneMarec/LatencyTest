@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <string>
@@ -197,5 +198,70 @@ TEST_CASE("rewind looks no further back than its limit, and not at all on a perf
             rewound += metrics.shots_rewound;
         }
         CHECK(rewound > 0);
+    }
+}
+
+namespace {
+
+// Prediction at 30/200 ms, with the project's 5% loss and 10 ms jitter.
+methods::Session lossy_30_200(sim::Arena arena, methods::HitRule rule, std::uint64_t seed) {
+    methods::Settings settings = duel(methods::Method::kPrediction, arena);
+    settings.buffer_ticks = 2;
+    settings.interpolation_ticks = 3;
+    settings.hit_rule = rule;
+    settings.rewind_limit_ticks = 60;
+    net::Conditions low = round_trip(30);
+    net::Conditions high = round_trip(200);
+    low.loss_percent = high.loss_percent = 5;
+    low.jitter = high.jitter = std::chrono::microseconds(10'000);
+    return methods::Session(methods::PlayerConditions{low, high}, seed, settings);
+}
+
+}  // namespace
+
+TEST_CASE("a predicted screen never runs more than one round ahead of the server") {
+    // A client learns of a new round for its own circle while still showing
+    // the opponent in the old one, often where it respawns. It used to play
+    // shots at that ghost, predict a win, then another, and show itself up to
+    // three rounds ahead of the server, while the server refused every shot.
+    for (const methods::HitRule rule : {methods::HitRule::kPresent, methods::HitRule::kRewind}) {
+        for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+            CAPTURE(static_cast<int>(rule));
+            CAPTURE(seed);
+            methods::Session game = lossy_30_200(sim::Arena::kPeek, rule, seed);
+            bots::Duelist bots(seed);
+            int worst = 0;
+            while (!sim::match_over(game.true_state())) {
+                game.tick(bots.next({&game.screen(0), &game.screen(1)}));
+                for (int player = 0; player < sim::kPlayerCount; ++player) {
+                    worst = std::max(worst, game.view(player).own_round - game.true_state().round);
+                }
+            }
+            CHECK(worst <= 1);
+        }
+    }
+}
+
+TEST_CASE("each refusal has one cause, and on the crossing it is where the runner was") {
+    for (const sim::Arena arena : kDuelArenas) {
+        for (const methods::HitRule rule :
+             {methods::HitRule::kPresent, methods::HitRule::kRewind}) {
+            CAPTURE(static_cast<int>(arena));
+            CAPTURE(static_cast<int>(rule));
+            methods::Session game = lossy_30_200(arena, rule, 1);
+            play_duel(game, 1);
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const methods::PlayerMetrics& metrics = game.metrics(player);
+                const std::array<int, 4>& causes = metrics.refused_by_cause;
+                CHECK(causes[0] + causes[1] + causes[2] + causes[3] == metrics.seen_refused);
+                if (arena == sim::Arena::kCrossing && rule == methods::HitRule::kPresent &&
+                    player == 1) {
+                    // The 200 ms shooter aims where their screen shows the
+                    // runner; the server has them further on.
+                    CHECK(metrics.seen_refused > 10);
+                    CHECK(causes[methods::kTargetElsewhere] == metrics.seen_refused);
+                }
+            }
+        }
     }
 }

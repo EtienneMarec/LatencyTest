@@ -62,7 +62,8 @@ PredictionClient::PredictionClient(int player, const Settings& settings)
 void PredictionClient::update(std::uint32_t tick, sim::PlayerInput pressed,
                               std::span<const protocol::StateMessage> received) {
     const sim::Vec2 seen = screen_.state.players[opponent_].position;
-    unconfirmed_.push_back({tick, pressed, seen});
+    const std::uint16_t seen_round = screen_.state.round;
+    unconfirmed_.push_back({tick, pressed, seen, seen_round});
     if (opponent_tick_ >= 0) {
         ++opponent_tick_;
     }
@@ -70,7 +71,8 @@ void PredictionClient::update(std::uint32_t tick, sim::PlayerInput pressed,
     // What the screen would show without news from the server.
     sim::State expected = predicted_;
     if (!sim::match_over(expected)) {
-        expected = sim::step(expected, inputs_with(pressed), aimed_at(seen));
+        expected = sim::step(expected, inputs_with(own_shot(pressed, seen_round, expected)),
+                             aimed_at(seen));
     }
 
     if (store(received)) {
@@ -118,7 +120,9 @@ void PredictionClient::reconcile() {
         if (sim::match_over(predicted_)) {
             break;
         }
-        predicted_ = sim::step(predicted_, inputs_with(keys.input), aimed_at(keys.seen));
+        predicted_ = sim::step(predicted_,
+                               inputs_with(own_shot(keys.input, keys.seen_round, predicted_)),
+                               aimed_at(keys.seen));
     }
 }
 
@@ -131,6 +135,16 @@ sim::Inputs PredictionClient::inputs_with(sim::PlayerInput own) const {
         inputs[opponent_].buttons &= static_cast<std::uint8_t>(~sim::kFire);
     }
     return inputs;
+}
+
+// A shot pressed at an opponent shown in another round than the player's own
+// circle is not played on this screen: it aims at a ghost. The server judges it.
+sim::PlayerInput PredictionClient::own_shot(sim::PlayerInput pressed, std::uint16_t seen_round,
+                                            const sim::State& state) const {
+    if (seen_round != state.round) {
+        pressed.buttons &= static_cast<std::uint8_t>(~sim::kFire);
+    }
+    return pressed;
 }
 
 sim::HitContext PredictionClient::aimed_at(sim::Vec2 seen) const {

@@ -47,12 +47,15 @@ private:
         std::uint32_t tick;
         sim::PlayerInput input;
         sim::Vec2 seen;  // The opponent's position on screen when pressed.
+        std::uint16_t seen_round;  // The round that position belongs to.
     };
 
     // Returns true if a newer state than any before arrived.
     bool store(std::span<const protocol::StateMessage> received);
     void reconcile();
     [[nodiscard]] sim::Inputs inputs_with(sim::PlayerInput own) const;
+    [[nodiscard]] sim::PlayerInput own_shot(sim::PlayerInput pressed, std::uint16_t seen_round,
+                                            const sim::State& state) const;
     [[nodiscard]] sim::HitContext aimed_at(sim::Vec2 seen) const;
     [[nodiscard]] protocol::StateMessage opponent_view();
     void compose(std::uint32_t tick, sim::PlayerInput pressed);

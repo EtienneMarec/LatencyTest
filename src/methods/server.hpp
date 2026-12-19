@@ -61,6 +61,9 @@ public:
     // For a shot fired in the last tick and tested in the past, how many
     // ticks back. Empty if no shot, or tested in the present.
     [[nodiscard]] std::optional<int> rewound(int player) const { return rewound_[player]; }
+    // Where the last tick's shots looked for their targets; an empty target
+    // means the present.
+    [[nodiscard]] const sim::HitContext& context() const { return context_; }
 
     // States kept for rewind: one second and a little more.
     static constexpr int kKeptStates = 64;
@@ -101,6 +104,7 @@ private:
     std::array<sim::State, kKeptStates> history_{};  // By tick modulo kKeptStates.
     std::uint32_t round_start_ = 0;  // Tick of the first state of this round.
     std::array<std::optional<int>, sim::kPlayerCount> rewound_{};
+    sim::HitContext context_;
     sim::Inputs inputs_{};
     std::array<Queue, sim::kPlayerCount> queues_;
 };
