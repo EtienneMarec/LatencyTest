@@ -31,6 +31,7 @@ public:
     void update(std::uint32_t tick, sim::PlayerInput pressed,
                 std::span<const protocol::StateMessage> received) override;
 
+    [[nodiscard]] protocol::Claim claim(sim::PlayerInput pressed) const override;
     [[nodiscard]] const Screen& screen() const override { return screen_; }
     [[nodiscard]] const ClientMetrics& metrics() const override { return metrics_; }
 

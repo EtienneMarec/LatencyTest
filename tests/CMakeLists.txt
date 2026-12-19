@@ -4,6 +4,7 @@ add_executable(latency_tests
     hash_test.cpp
     hit_metrics_test.cpp
     rewind_test.cpp
+    claim_test.cpp
     messages_test.cpp
     naive_test.cpp
     options_test.cpp

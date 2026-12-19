@@ -147,6 +147,21 @@ sim::PlayerInput PredictionClient::own_shot(sim::PlayerInput pressed, std::uint1
     return pressed;
 }
 
+// The shot update() is about to play on this screen, played ahead of time.
+protocol::Claim PredictionClient::claim(sim::PlayerInput pressed) const {
+    if (sim::match_over(predicted_)) {
+        return {};
+    }
+    const sim::Vec2 seen = screen_.state.players[opponent_].position;
+    const sim::State next = sim::step(
+        predicted_, inputs_with(own_shot(pressed, screen_.state.round, predicted_)), aimed_at(seen));
+    const sim::Shot& shot = next.shots[player_];
+    if (!shot.fired || !shot.hit) {
+        return {};
+    }
+    return {.hit = true, .target = seen};
+}
+
 sim::HitContext PredictionClient::aimed_at(sim::Vec2 seen) const {
     sim::HitContext context;
     context.target[player_] = seen;

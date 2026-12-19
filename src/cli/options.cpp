@@ -89,9 +89,18 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
                 }
             }
         } else if (name == "--hit-rule") {
-            ok = text == "present" || text == "rewind";
-            options.settings.hit_rule =
-                text == "rewind" ? methods::HitRule::kRewind : methods::HitRule::kPresent;
+            ok = text == "present" || text == "rewind" || text == "claim";
+            options.settings.hit_rule = text == "rewind"  ? methods::HitRule::kRewind
+                                        : text == "claim" ? methods::HitRule::kClaim
+                                                          : methods::HitRule::kPresent;
+        } else if (name == "--claim-tolerance") {
+            ok = parse(text, 960, options.settings.claim.tolerance_px);
+        } else if (name == "--trade-window") {
+            // Judged against the server's kept states, like the claim itself.
+            constexpr int kMaxMs = (methods::Server::kKeptStates - 1) * 1000 / sim::kTicksPerSecond;
+            int ms = 0;
+            ok = parse(text, kMaxMs, ms);
+            options.settings.claim.trade_window_ticks = ms * sim::kTicksPerSecond / 1000;
         } else if (name == "--rewind-limit") {
             // The server keeps kKeptStates states, the newest included.
             constexpr int kMaxMs = (methods::Server::kKeptStates - 1) * 1000 / sim::kTicksPerSecond;

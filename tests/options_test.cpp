@@ -75,8 +75,26 @@ TEST_CASE("the hit rule and the rewind limit are read") {
     // No further back than the server keeps.
     const std::vector<const char*> deep{"--rewind-limit", "1100"};
     CHECK_FALSE(cli::parse_options(deep).has_value());
-    const std::vector<const char*> rule{"--hit-rule", "claim"};
+    const std::vector<const char*> rule{"--hit-rule", "trust"};
     CHECK_FALSE(cli::parse_options(rule).has_value());
+}
+
+TEST_CASE("the claim rule, its tolerance and its trade window are read") {
+    const auto defaults = cli::parse_options({});
+    CHECK(defaults->settings.claim.limit_ticks == 48);  // 800 ms.
+    CHECK(defaults->settings.claim.tolerance_px == 8);
+    CHECK(defaults->settings.claim.trade_window_ticks == 4);  // 75 ms, rounded down.
+    const std::vector<const char*> arguments{"--hit-rule", "claim", "--claim-tolerance", "20",
+                                             "--trade-window", "300"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->settings.hit_rule == methods::HitRule::kClaim);
+    CHECK(options->settings.claim.tolerance_px == 20);
+    CHECK(options->settings.claim.trade_window_ticks == 18);
+    const std::vector<const char*> zero{"--trade-window", "0"};
+    CHECK(cli::parse_options(zero)->settings.claim.trade_window_ticks == 0);
+    const std::vector<const char*> deep{"--trade-window", "1100"};
+    CHECK_FALSE(cli::parse_options(deep).has_value());
 }
 
 TEST_CASE("rollback options are read") {

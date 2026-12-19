@@ -175,6 +175,11 @@ private:
     static constexpr int kClient = 1;
 
     [[nodiscard]] bool rollback() const { return settings_.method == Method::kRollback; }
+    // Whether shots are sent with the screen's verdict: prediction under claim.
+    [[nodiscard]] bool claims() const {
+        return settings_.method == Method::kPrediction && settings_.hit_rule == HitRule::kClaim &&
+               settings_.rules.weapon == sim::Weapon::kHitscan;
+    }
 
     struct Frame {
         sim::Vec2 own;

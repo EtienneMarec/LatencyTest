@@ -69,6 +69,10 @@ public:
     virtual void update(std::uint32_t tick, sim::PlayerInput pressed,
                         std::span<const protocol::StateMessage> received) = 0;
 
+    // What the screen says of a shot pressed now, before update(): under
+    // HitRule::kClaim, sent with the keys. None without prediction.
+    [[nodiscard]] virtual protocol::Claim claim(sim::PlayerInput /*pressed*/) const { return {}; }
+
     [[nodiscard]] virtual const Screen& screen() const = 0;
     [[nodiscard]] virtual const ClientMetrics& metrics() const = 0;
 };

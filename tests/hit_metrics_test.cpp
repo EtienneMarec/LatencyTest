@@ -265,3 +265,30 @@ TEST_CASE("each refusal has one cause, and on the crossing it is where the runne
         }
     }
 }
+
+TEST_CASE("under claim, the server gives exactly the hits the screens showed, trades aside") {
+    for (const sim::Arena arena : kDuelArenas) {
+        for (std::uint64_t seed = 1; seed <= 2; ++seed) {
+            CAPTURE(static_cast<int>(arena));
+            CAPTURE(seed);
+            methods::Session game = lossy_30_200(arena, methods::HitRule::kClaim, seed);
+            bots::Duelist bots(seed);
+            while (!sim::match_over(game.true_state())) {
+                game.tick(bots.next({&game.screen(0), &game.screen(1)}));
+            }
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const methods::PlayerMetrics& metrics = game.metrics(player);
+                const methods::ServerMetrics& server = game.server_metrics(player);
+                CHECK(metrics.unseen_given == 0);
+                // A seen hit is refused only for a reason the server counts.
+                int refused = 0;
+                for (const int count : server.claims_refused) {
+                    refused += count;
+                }
+                CHECK(metrics.seen_refused <= refused);
+                // Each point is a shot that hit, or a trade.
+                CHECK(game.true_state().players[player].score == metrics.shots_hit + server.trades);
+            }
+        }
+    }
+}

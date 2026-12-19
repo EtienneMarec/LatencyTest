@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <vector>
 
 #include "methods/settings.hpp"
 #include "protocol/messages.hpp"
@@ -20,6 +21,20 @@ struct ServerMetrics {
     // dropped shot leaves no cooldown, so a held button would be refused at
     // every tick: at most one is counted per cooldown.
     int dropped_shots = 0;
+    // Under claim: hits claimed by the shooter's screen and refused, by
+    // ClaimRefusal; hits claimed by a dead shooter and given (trades); and for
+    // each claimed hit whose screen the server kept, how far in pixels the
+    // opponent claimed was from where the server had them.
+    std::array<int, 3> claims_refused{};
+    int trades = 0;
+    std::vector<int> claim_gaps;
+};
+
+// Why the server refused a claimed hit.
+enum ClaimRefusal : int {
+    kTooOld = 0,   // The screen is older than the limit, or no longer kept.
+    kTooFar = 1,   // The opponent claimed is too far from the server's past.
+    kBlocked = 2,  // From the shooter's place on the server, the shot misses.
 };
 
 // The server of every method that has one. It plays each player's inputs in
@@ -34,10 +49,13 @@ struct ServerMetrics {
 //
 // Under HitRule::kRewind the server keeps its last states, and tests an
 // instant shot against the opponent of the state the shooter was looking at.
+// Under HitRule::kClaim the shooter's screen says hit or miss, and the server
+// checks a hit against those states.
 class Server {
 public:
     explicit Server(int buffer_ticks, sim::Rules rules = {},
-                    HitRule hit_rule = HitRule::kPresent, int rewind_limit_ticks = 0);
+                    HitRule hit_rule = HitRule::kPresent, int rewind_limit_ticks = 0,
+                    ClaimRule claim = {});
 
     void receive(int player, const protocol::InputMessage& message);
 
@@ -76,6 +94,7 @@ private:
     struct Waiting {
         sim::PlayerInput input;
         std::uint32_t view_tick;
+        protocol::Claim claim;
     };
 
     struct Queue {
@@ -85,6 +104,9 @@ private:
         std::map<std::int64_t, Waiting> waiting;  // All at next or later.
         std::uint32_t played = 0;  // Client tick of the last input played.
         std::uint32_t played_view = 0;  // Its view tick.
+        protocol::Claim played_claim;   // Its claim; none for a copy.
+        // The round of the last trade given: one per round at most.
+        std::optional<std::uint16_t> traded_round;
         std::optional<std::uint32_t> last_dropped;  // Tick of the last one counted.
         ServerMetrics metrics;
     };
@@ -96,10 +118,23 @@ private:
     // Under rewind: where each shot looks for its target, and which shots
     // are dropped (their fire button is cleared from `inputs`).
     sim::HitContext rewind(sim::Inputs& inputs);
-
+    // Under claim: the same, from the claims; a dead shooter's claimed hit
+    // that is given is marked in traded_.
+    sim::HitContext claims(sim::Inputs& inputs);
+    // Why this claimed hit is refused, if it is: `seen` is the state the
+    // shooter's screen showed, `shooter` where the server has the shooter.
+    std::optional<ClaimRefusal> check(int player, const protocol::Claim& claim,
+                                      std::uint32_t view, const sim::Player& shooter,
+                                      sim::PlayerInput input);
+    // Clears the fire button of shots pressed on a screen of an earlier round,
+    // and counts those that would have left.
+    void drop_stale(sim::Inputs& inputs, const std::array<bool, sim::kPlayerCount>& stale,
+                    const sim::HitContext& context);
     int buffer_ticks_;
     HitRule hit_rule_;
     int rewind_limit_ticks_;
+    ClaimRule claim_;
+    std::array<bool, sim::kPlayerCount> traded_{};
     sim::State state_;
     std::array<sim::State, kKeptStates> history_{};  // By tick modulo kKeptStates.
     std::uint32_t round_start_ = 0;  // Tick of the first state of this round.

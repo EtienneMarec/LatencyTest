@@ -30,6 +30,23 @@ enum class HitRule : std::uint8_t {
     kPresent,  // Against the opponent where the server has them now.
     kRewind,   // Against the opponent where the shooter's screen showed them
                // (the input's view tick), if at most rewind_limit_ticks old.
+    kClaim,    // The shooter's screen says hit or miss; a hit is checked
+               // against the server's past, and may come from a shooter who
+               // died within the trade window. See Server.
+};
+
+// How the server checks a hit claimed by the shooter's screen (HitRule::kClaim).
+struct ClaimRule {
+    // The oldest screen honoured: 48 ticks, 800 ms, Hunt: Showdown's first
+    // value (not verified).
+    int limit_ticks = 48;
+    // How far, in pixels, the opponent claimed may be from where the server's
+    // past had them on that screen: 8, two ticks of walking.
+    int tolerance_px = 8;
+    // How long after the shooter's death a hit they claimed still scores: 4
+    // ticks, 75 ms rounded down, Hunt: Showdown's value since 2024 (not
+    // verified). The shooter scores, and no new round starts.
+    int trade_window_ticks = 4;
 };
 
 // With prediction, each screen mixes two moments: the player's own circle is
@@ -60,6 +77,7 @@ struct Settings {
     // (not verified).
     HitRule hit_rule = HitRule::kPresent;
     int rewind_limit_ticks = 12;
+    ClaimRule claim{};
     // Rollback: ticks between a key press and the game tick it is played at.
     // Each one delays the player's own keys, and gives the opponent's keys one
     // more tick to arrive before they are needed. 2 was chosen after the

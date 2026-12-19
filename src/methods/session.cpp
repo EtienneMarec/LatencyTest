@@ -69,7 +69,7 @@ Session::Session(const PlayerConditions& conditions, util::Random seeds, const S
     : settings_(settings),
       server_(settings.buffer_ticks, settings.rules,
               settings.method == Method::kPrediction ? settings.hit_rule : HitRule::kPresent,
-              settings.rewind_limit_ticks),
+              settings.rewind_limit_ticks, settings.claim),
       clients_{make_client(0, settings), make_client(1, settings)},
       peers_{make_peer(0, settings), make_peer(1, settings)},
       reference_(sim::initial_state(settings.rules)),
@@ -179,8 +179,12 @@ void Session::send_keys(int player, sim::PlayerInput pressed) {
     for (int i = protocol::kInputHistory - 1; i > 0; --i) {
         message.inputs[i] = message.inputs[i - 1];
         message.view_ticks[i] = message.view_ticks[i - 1];
+        message.claims[i] = message.claims[i - 1];
     }
     message.inputs[0] = pressed;
+    message.claims[0] = (pressed.buttons & sim::kFire) != 0 && claims()
+                            ? clients_[player]->claim(pressed)
+                            : protocol::Claim{};
     // The screen the key was pressed on: this tick's update has not run yet.
     message.view_ticks[0] = clients_[player]->screen().opponent_tick;
     message.tick = elapsed_ticks_;
