@@ -170,8 +170,11 @@ void Session::send_keys(int player, sim::PlayerInput pressed) {
     protocol::InputMessage& message = client.sent;
     for (int i = protocol::kInputHistory - 1; i > 0; --i) {
         message.inputs[i] = message.inputs[i - 1];
+        message.view_ticks[i] = message.view_ticks[i - 1];
     }
     message.inputs[0] = pressed;
+    // The screen the key was pressed on: this tick's update has not run yet.
+    message.view_ticks[0] = clients_[player]->screen().opponent_tick;
     message.tick = elapsed_ticks_;
     message.count = static_cast<std::uint8_t>(
         std::min<std::uint32_t>(elapsed_ticks_, protocol::kInputHistory));

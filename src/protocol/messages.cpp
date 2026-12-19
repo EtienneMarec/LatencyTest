@@ -16,7 +16,7 @@ enum Kind : std::uint8_t {
 
 // Changed whenever a message's layout changes, so that two different builds
 // refuse to play together.
-constexpr std::uint8_t kProtocolVersion = 2;
+constexpr std::uint8_t kProtocolVersion = 3;
 
 constexpr std::uint8_t kAllButtons = sim::kUp | sim::kDown | sim::kLeft | sim::kRight | sim::kFire;
 
@@ -40,8 +40,8 @@ std::optional<sim::PlayerInput> read_input(util::ByteReader& in) {
     return input;
 }
 
-// Layout: kind, u32 tick, u8 count, then count inputs, newest first.
-// 9 to 30 bytes.
+// Layout: kind, u32 tick, u8 count, then count inputs, newest first, each
+// followed by its u32 view tick. 13 to 62 bytes.
 std::vector<std::uint8_t> encode(const InputMessage& message) {
     util::ByteWriter out;
     out.u8(kInput);
@@ -49,6 +49,7 @@ std::vector<std::uint8_t> encode(const InputMessage& message) {
     out.u8(message.count);
     for (int i = 0; i < message.count; ++i) {
         write_input(out, message.inputs[i]);
+        out.u32(message.view_ticks[i]);
     }
     return out.bytes();
 }
@@ -115,6 +116,7 @@ std::optional<InputMessage> decode_input(std::span<const std::uint8_t> bytes) {
             return std::nullopt;
         }
         message.inputs[i] = *input;
+        message.view_ticks[i] = in.u32();
     }
     if (!in.complete()) {
         return std::nullopt;

@@ -9,12 +9,14 @@ TEST_CASE("an input message survives a trip through bytes") {
     message.inputs[0] = {.buttons = sim::kUp | sim::kFire, .aim_x = 127, .aim_y = -127};
     message.inputs[1] = {.buttons = sim::kUp, .aim_x = -5, .aim_y = 0};
     message.inputs[2] = {.buttons = sim::kLeft | sim::kDown, .aim_x = 0, .aim_y = 0};
+    message.view_ticks = {3'000, 2'999, 0};
     const auto bytes = protocol::encode(message);
-    CHECK(bytes.size() == 15);
+    CHECK(bytes.size() == 27);  // 6 + 7 per input.
     CHECK(protocol::decode_input(bytes) == message);
 
     message.count = protocol::kInputHistory;
-    CHECK(protocol::encode(message).size() == 30);
+    message.view_ticks[7] = 0xFFFF'FFFF;
+    CHECK(protocol::encode(message).size() == 62);
     CHECK(protocol::decode_input(protocol::encode(message)) == message);
 }
 

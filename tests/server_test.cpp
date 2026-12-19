@@ -59,6 +59,23 @@ TEST_CASE("a missing input is replaced by the previous one, and never played") {
     CHECK(server.metrics(0).missing_inputs == 1);
 }
 
+TEST_CASE("the server keeps the view tick of each input it plays") {
+    methods::Server server(1);  // Ticks 1 and 2 are played on the next two ticks.
+    protocol::InputMessage first = message(2, {sim::kFire, sim::kUp});
+    first.view_ticks = {40, 39};
+    server.receive(0, first);
+    CHECK(server.played_view_tick(0) == 0);  // Nothing played yet.
+    CHECK(server.tick().input_ticks[0] == 1);
+    CHECK(server.played_view_tick(0) == 39);
+    CHECK(server.tick().input_ticks[0] == 2);
+    CHECK(server.played_view_tick(0) == 40);
+    // Tick 3 missing: the copy of tick 2's input keeps its view tick.
+    CHECK(server.tick().input_ticks[0] == 3);
+    CHECK(server.metrics(0).missing_inputs == 1);
+    CHECK(server.played_view_tick(0) == 40);
+    CHECK(server.played_view_tick(1) == 0);
+}
+
 TEST_CASE("a lost packet is made up for by the history in the next one") {
     methods::Server server(1);
     server.receive(0, message(1, {sim::kUp}));

@@ -27,6 +27,9 @@ struct InputMessage {
     std::uint8_t count = 1;  // 1 to kInputHistory, and never more than tick.
     // Newest first: inputs[i] was held at tick - i. Unused slots stay empty.
     std::array<sim::PlayerInput, kInputHistory> inputs{};
+    // For each input, the server tick of the opponent on the screen it was
+    // pressed on: what the player was looking at. 0 before any state.
+    std::array<std::uint32_t, kInputHistory> view_ticks{};
 
     bool operator==(const InputMessage&) const = default;
 };

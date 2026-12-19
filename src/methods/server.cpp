@@ -14,7 +14,7 @@ void Server::receive(int player, const protocol::InputMessage& message) {
         const std::int64_t tick = newest - i;
         // Already played or replaced: too late. try_emplace ignores duplicates.
         if (tick >= *queue.next && tick < *queue.next + kMaxAhead) {
-            queue.waiting.try_emplace(tick, message.inputs[i]);
+            queue.waiting.try_emplace(tick, Waiting{message.inputs[i], message.view_ticks[i]});
         }
     }
 }
@@ -33,13 +33,14 @@ sim::PlayerInput Server::take(int player) {
     if (found == queue.waiting.end()) {
         // Not here in time. Keys are held for many ticks, so the previous
         // input is the best guess. The client learns from the state it gets
-        // back that this tick was played with it.
+        // back that this tick was played with it. The view tick stays too.
         ++queue.metrics.missing_inputs;
         return inputs_[player];
     }
-    const sim::PlayerInput input = found->second;
+    const Waiting taken = found->second;
     queue.waiting.erase(found);
-    return input;
+    queue.played_view = taken.view_tick;
+    return taken.input;
 }
 
 protocol::StateMessage Server::tick() {

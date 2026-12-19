@@ -42,6 +42,10 @@ public:
     // The client tick of the last input of this player played, 0 if none. A
     // copy played for a missing input counts as the input it stood for.
     [[nodiscard]] std::uint32_t played_tick(int player) const { return queues_[player].played; }
+    // The view tick sent with that input (see InputMessage), 0 if none.
+    [[nodiscard]] std::uint32_t played_view_tick(int player) const {
+        return queues_[player].played_view;
+    }
     [[nodiscard]] const ServerMetrics& metrics(int player) const {
         return queues_[player].metrics;
     }
@@ -51,12 +55,18 @@ private:
     // fill the memory.
     static constexpr std::int64_t kMaxAhead = 256;
 
+    struct Waiting {
+        sim::PlayerInput input;
+        std::uint32_t view_tick;
+    };
+
     struct Queue {
         // Client tick of the next input to play. Empty until the first input
         // arrives; zero or less while it points before the client's first tick.
         std::optional<std::int64_t> next;
-        std::map<std::int64_t, sim::PlayerInput> waiting;  // All at next or later.
+        std::map<std::int64_t, Waiting> waiting;  // All at next or later.
         std::uint32_t played = 0;  // Client tick of the last input played.
+        std::uint32_t played_view = 0;  // Its view tick.
         ServerMetrics metrics;
     };
 
