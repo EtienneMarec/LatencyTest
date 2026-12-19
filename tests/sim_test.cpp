@@ -66,6 +66,14 @@ PlayerInput mirror(PlayerInput input) {
             .aim_y = input.aim_y};
 }
 
+// A match under instant shots, at the first tick both players may fire.
+State ready_to_fire(Arena arena) {
+    State state = initial_state({.weapon = Weapon::kHitscan, .arena = arena});
+    for (Player& player : state.players) {
+        player.cooldown = 0;
+    }
+    return state;
+}
 
 }  // namespace
 
@@ -429,7 +437,7 @@ TEST_CASE("the duel arenas hide the mover at the start of each round") {
 
 TEST_CASE("an instant shot scores at once, with the aim or the facing") {
     // kOpen: Blue at (240, 270) faces right, Red at (720, 270).
-    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    const State start = ready_to_fire(Arena::kOpen);
     State state = step(start, fire_at({0, 0}, {0, 0}));  // Aim (0, 0): the facing.
     CHECK(state.players[0].score == 1);
     CHECK(state.round == 1);
@@ -445,7 +453,7 @@ TEST_CASE("an instant shot scores at once, with the aim or the facing") {
 }
 
 TEST_CASE("shots on the same tick trade") {
-    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    const State start = ready_to_fire(Arena::kOpen);
     const State state = step(start, fire_at({kMaxAim, 0}, {-kMaxAim, 0}, true, true));
     CHECK(state.players[0].score == 1);
     CHECK(state.players[1].score == 1);
@@ -455,7 +463,7 @@ TEST_CASE("shots on the same tick trade") {
 }
 
 TEST_CASE("the hit context moves the target a shot is tested against") {
-    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    const State start = ready_to_fire(Arena::kOpen);
     // Aimed 100 px above Red: a miss, unless Red is looked for there.
     const Vec2 high{kMaxAim, -26};  // 480 px right, ~98 px up.
     CHECK(step(start, fire_at(high, {0, 0})).players[0].score == 0);
@@ -479,4 +487,51 @@ TEST_CASE("slow bullets leave no shots") {
         REQUIRE(state.shots[0] == Shot{});
         REQUIRE(state.shots[1] == Shot{});
     }
+}
+
+TEST_CASE("under instant shots, a round starts frozen, then without fire") {
+    // Blue holds right and fire, aimed at Red; Red holds up.
+    const Inputs held{PlayerInput{.buttons = kRight | kFire, .aim_x = kMaxAim, .aim_y = 0},
+                      PlayerInput{.buttons = kUp}};
+    const State start = initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen});
+    State state = start;
+    for (int tick = 1; tick <= kFreezeTicks; ++tick) {
+        state = step(state, held);
+        CHECK(state.players[0].position == start.players[0].position);
+        CHECK(state.players[1].position == start.players[1].position);
+        CHECK_FALSE(state.shots[0].fired);
+    }
+    for (int tick = kFreezeTicks + 1; tick < kRoundStartCooldown; ++tick) {
+        const State before = state;
+        state = step(state, held);
+        CHECK(state.players[0].position != before.players[0].position);
+        CHECK(state.players[1].position != before.players[1].position);
+        CHECK_FALSE(state.shots[0].fired);
+    }
+    // Red walked 80 px up: aimed at their spawn, the first shot misses.
+    state = step(state, held);
+    CHECK(state.shots[0].fired);
+    CHECK_FALSE(state.shots[0].hit);
+
+    // A new round freezes both players again.
+    State hit = ready_to_fire(Arena::kOpen);
+    hit = step(hit, Inputs{PlayerInput{.buttons = kFire, .aim_x = kMaxAim, .aim_y = 0}, {}});
+    REQUIRE(hit.round == 1);
+    CHECK(hit.players[0].cooldown == kRoundStartCooldown);
+    CHECK(hit.players[1].cooldown == kRoundStartCooldown);
+}
+
+TEST_CASE("a fire button held on the opponent's spawn scores once per round, not every tick") {
+    const Inputs held{PlayerInput{.buttons = kFire, .aim_x = kMaxAim, .aim_y = 0}, {}};
+    const State end =
+        run(initial_state({.weapon = Weapon::kHitscan, .arena = Arena::kOpen}), held, 600);
+    CHECK(end.players[0].score == 600 / kRoundStartCooldown);
+}
+
+TEST_CASE("slow bullets have no round start freeze") {
+    const State start = initial_state({.weapon = Weapon::kBullets, .arena = Arena::kOpen});
+    CHECK(start.players[0].cooldown == 0);
+    const State moved = step(start, Inputs{PlayerInput{.buttons = kRight | kFire}, {}});
+    CHECK(moved.players[0].position != start.players[0].position);
+    CHECK(bullets_in_flight(moved, 0) == 1);
 }

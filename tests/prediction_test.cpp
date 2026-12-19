@@ -282,7 +282,9 @@ TEST_CASE("with latency, a hit on the opponent shown in the past is refused, the
     bool seen_hit = false;
     bool server_judged = false;
     bool server_hit = false;
-    for (int tick = 1; tick <= 120; ++tick) {  // Long after the verdict reached Blue.
+    // Ticks counted from the end of the round start freeze.
+    constexpr int kFrozen = sim::kFreezeTicks;
+    for (int tick = 1 - kFrozen; tick <= 120; ++tick) {  // Long after the verdict reached Blue.
         const std::uint8_t blue = tick < 30 ? sim::kDown : 0;
         sim::Inputs pressed{sim::PlayerInput{blue}, sim::PlayerInput{sim::kUp}};
         if (tick == 40) {

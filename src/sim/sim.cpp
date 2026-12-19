@@ -74,7 +74,7 @@ Vec2 velocity(Vec2 direction, std::int32_t straight, std::int32_t diagonal) {
 // one step short of a wall, never inside.
 void move_player(Player& player, PlayerInput input, Arena arena) {
     const Vec2 wanted = direction(input);
-    if (wanted == Vec2{}) {
+    if (wanted == Vec2{} || player.cooldown > kFireCooldownTicks) {
         return;
     }
     player.facing = wanted;
@@ -249,6 +249,9 @@ State start_round(Rules rules, std::uint16_t round) {
         const Spawn start = spawn(rules.arena, round, i);
         state.players[i].position = start.position;
         state.players[i].facing = start.facing;
+        if (rules.weapon == Weapon::kHitscan) {
+            state.players[i].cooldown = kRoundStartCooldown;
+        }
     }
     return state;
 }

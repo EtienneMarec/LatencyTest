@@ -32,6 +32,15 @@ inline constexpr std::int32_t kBulletSpeedDiagonal = 1448;
 
 inline constexpr std::uint8_t kFireCooldownTicks = 20;
 
+// Instant shots only: each round starts with both players frozen for
+// kFreezeTicks, then free to move but not to fire for one more cooldown. Without
+// it, a fire button held on the opponent's spawn scored on every tick.
+inline constexpr std::uint8_t kFreezeTicks = 20;
+// The cooldown a round starts with, under instant shots. A player whose
+// cooldown is above kFireCooldownTicks is frozen; a shot never sets it that
+// high, so only a round start does.
+inline constexpr std::uint8_t kRoundStartCooldown = kFreezeTicks + kFireCooldownTicks + 1;
+
 // A bullet crosses the arena in 120 ticks at most, so a player firing every
 // 20 ticks never has more than 7 in flight.
 inline constexpr int kMaxBulletsPerPlayer = 8;
@@ -102,7 +111,7 @@ struct Vec2 {
 struct Player {
     Vec2 position;
     Vec2 facing;  // Each axis is -1, 0 or 1. Never (0, 0) during a match.
-    std::uint8_t cooldown = 0;  // Ticks left before the next shot.
+    std::uint8_t cooldown = 0;  // Ticks left before the next shot (and see kFreezeTicks).
     std::uint16_t score = 0;
 
     bool operator==(const Player&) const = default;
