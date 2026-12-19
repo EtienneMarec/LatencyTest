@@ -21,6 +21,15 @@ void write_input(util::ByteWriter& out, sim::PlayerInput input);
 // 10^10 packets.
 inline constexpr int kInputHistory = 8;
 
+// What a client's screen said of a shot: hit, and where the opponent was
+// shown, or missed. Judged by the server only under HitRule::kClaim.
+struct Claim {
+    bool hit = false;
+    sim::Vec2 target;  // Only for a hit.
+
+    bool operator==(const Claim&) const = default;
+};
+
 // Client to server: the keys held during the client's latest ticks.
 struct InputMessage {
     std::uint32_t tick = 0;  // Of inputs[0]. Client ticks start at 1.
@@ -30,6 +39,9 @@ struct InputMessage {
     // For each input, the server tick of the opponent on the screen it was
     // pressed on: what the player was looking at. 0 before any state.
     std::array<std::uint32_t, kInputHistory> view_ticks{};
+    // For each input with the fire button, the client's verdict on its shot.
+    // Not sent for the others, which keep an empty claim.
+    std::array<Claim, kInputHistory> claims{};
 
     bool operator==(const InputMessage&) const = default;
 };

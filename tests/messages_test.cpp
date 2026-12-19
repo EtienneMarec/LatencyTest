@@ -10,14 +10,34 @@ TEST_CASE("an input message survives a trip through bytes") {
     message.inputs[1] = {.buttons = sim::kUp, .aim_x = -5, .aim_y = 0};
     message.inputs[2] = {.buttons = sim::kLeft | sim::kDown, .aim_x = 0, .aim_y = 0};
     message.view_ticks = {3'000, 2'999, 0};
+    message.claims[0] = {.hit = true, .target = {245'760, -1}};
     const auto bytes = protocol::encode(message);
-    CHECK(bytes.size() == 27);  // 6 + 7 per input.
+    CHECK(bytes.size() == 36);  // 6 + 7 per input + 9 for the claimed hit.
     CHECK(protocol::decode_input(bytes) == message);
 
     message.count = protocol::kInputHistory;
     message.view_ticks[7] = 0xFFFF'FFFF;
-    CHECK(protocol::encode(message).size() == 62);
+    CHECK(protocol::encode(message).size() == 71);
     CHECK(protocol::decode_input(protocol::encode(message)) == message);
+
+    message.claims[0] = {};  // A miss: one byte.
+    CHECK(protocol::encode(message).size() == 63);
+    CHECK(protocol::decode_input(protocol::encode(message)) == message);
+}
+
+TEST_CASE("a claim is sent only with the fire button, and is a hit or a miss") {
+    protocol::InputMessage message{.tick = 10, .count = 1};
+    message.inputs[0] = {.buttons = sim::kUp};
+    message.claims[0] = {.hit = true, .target = {1, 2}};
+    const auto decoded = protocol::decode_input(protocol::encode(message));
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->claims[0] == protocol::Claim{});
+
+    message.inputs[0] = {.buttons = sim::kFire};
+    message.claims[0] = {};
+    auto bytes = protocol::encode(message);
+    bytes.back() = 2;  // The claim byte: neither miss nor hit.
+    CHECK_FALSE(protocol::decode_input(bytes).has_value());
 }
 
 TEST_CASE("an input message cannot hold inputs from before the first tick") {
