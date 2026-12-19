@@ -11,6 +11,12 @@
 // the swap, a high-ping holder who never hits would keep the low-ping player
 // running for the whole match, and the low-ping player would never shoot.
 //
+// With --sweep, plays prediction under the rule present, then rewind with the
+// limit at 0, 50, 100, 150, 200, 300, 500, 800 and 1,000 ms, at the round trip
+// pairs 30/200 and 100/200 both ways round, the arenas peek, crossing and
+// walls, 5% loss, seeds 1 to 8. Its rows, and those of a single match, add the
+// rule's columns to those of --grid.
+//
 // The weapon is always the instant shot: slow bullets have no shot to judge.
 // The bots draw their reaction times and aim errors from the match seed.
 
@@ -18,6 +24,7 @@
 #include <chrono>
 #include <cstdio>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -42,7 +49,20 @@ double tick_ms(double ticks) {
     return ticks * 1000.0 / sim::kTicksPerSecond;
 }
 
-void play(const cli::Options& options) {
+const char* rule_name(methods::HitRule rule) {
+    return rule == methods::HitRule::kRewind ? "rewind" : "present";
+}
+
+// Median and maximum, in ms, of a list of ticks; 0 if empty.
+std::array<double, 2> median_and_max_ms(std::vector<int> ticks) {
+    if (ticks.empty()) {
+        return {0.0, 0.0};
+    }
+    std::ranges::sort(ticks);
+    return {tick_ms(ticks[(ticks.size() - 1) / 2]), tick_ms(ticks.back())};
+}
+
+void play(const cli::Options& options, bool rule_columns) {
     methods::Settings settings = options.settings;
     settings.rules.weapon = sim::Weapon::kHitscan;
     methods::Session game(options.conditions, options.seed, settings);
@@ -56,12 +76,8 @@ void play(const cli::Options& options) {
 
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         const methods::PlayerMetrics& m = game.metrics(player);
-        std::vector<int> cover = m.cover_ticks;
-        std::ranges::sort(cover);
-        const double cover_median =
-            cover.empty() ? 0.0 : tick_ms(cover[(cover.size() - 1) / 2]);
-        const double cover_max = cover.empty() ? 0.0 : tick_ms(cover.back());
-        std::printf("%s,%s,%.0f,%.0f,%d,%llu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.0f,%.0f,%d,%d,%d,%d,%d\n",
+        const auto [cover_median, cover_max] = median_and_max_ms(m.cover_ticks);
+        std::printf("%s,%s,%.0f,%.0f,%d,%llu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.0f,%.0f,%d,%d,%d,%d,%d",
                     methods::name(settings.method), kArenaNames[static_cast<int>(settings.rules.arena)],
                     round_trip_ms(options.conditions[player]),
                     round_trip_ms(options.conditions[1 - player]),
@@ -71,6 +87,17 @@ void play(const cli::Options& options) {
                     m.hits_taken, m.hits_behind_cover, cover_median, cover_max, m.rounds[0],
                     m.rounds_won[0], m.rounds[1], m.rounds_won[1],
                     game.true_state().players[player].score);
+        if (rule_columns) {
+            const auto [rewind_median, rewind_max] = median_and_max_ms(m.rewind_ticks);
+            const bool rewind = settings.hit_rule == methods::HitRule::kRewind;
+            std::printf(",%s,%s,%d,%.0f,%.0f,%d", rule_name(settings.hit_rule),
+                        rewind ? std::to_string(static_cast<int>(
+                                     tick_ms(settings.rewind_limit_ticks))).c_str()
+                               : "",
+                        m.shots_rewound, rewind_median, rewind_max,
+                        game.server_metrics(player).dropped_shots);
+        }
+        std::printf("\n");
     }
 }
 
@@ -80,18 +107,25 @@ int main(int argc, char** argv) {
     std::span<const char* const> arguments(argv, static_cast<std::size_t>(argc));
     arguments = arguments.subspan(1);
     bool grid = false;
+    bool sweep = false;
     if (!arguments.empty() && std::string_view(arguments[0]) == "--grid") {
         grid = true;
+        arguments = arguments.subspan(1);
+    } else if (!arguments.empty() && std::string_view(arguments[0]) == "--sweep") {
+        sweep = true;
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options) {
         std::fprintf(stderr,
-                     "usage: latency_hit_tool [--grid] [options]\n"
+                     "usage: latency_hit_tool [--grid | --sweep] [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
                      "          trip pairs both ways round, losses of 0 and 5%%, seeds 1 to 8 (--method,\n"
-                     "          --arena, --rtt, --loss and --seed are then ignored)\n%s",
+                     "          --arena, --rtt, --loss and --seed are then ignored)\n"
+                     "  --sweep prediction, present then rewind from 0 to 1,000 ms, 30/200 and\n"
+                     "          100/200 both ways round, peek, crossing and walls, 5%% loss,\n"
+                     "          seeds 1 to 8 (the same options are then ignored)\n%s",
                      cli::kUsage);
         return 2;
     }
@@ -99,9 +133,42 @@ int main(int argc, char** argv) {
     std::printf("method,arena,rtt_ms,opp_rtt_ms,loss_percent,seed,player,shots,shots_hit,"
                 "shots_seen_hit,seen_refused,unseen_given,shots_unjudged,hits_taken,"
                 "hits_behind_cover,cover_median_ms,cover_max_ms,rounds_moving,won_moving,"
-                "rounds_holding,won_holding,score\n");
+                "rounds_holding,won_holding,score%s\n",
+                grid ? ""
+                     : ",hit_rule,rewind_limit_ms,shots_rewound,rewind_median_ms,rewind_max_ms,"
+                       "shots_dropped");
+    if (sweep) {
+        constexpr sim::Arena kArenas[] = {sim::Arena::kPeek, sim::Arena::kCrossing,
+                                          sim::Arena::kWalls};
+        constexpr std::array<int, 2> kRoundTrips[] = {{30, 200}, {200, 30}, {100, 200}, {200, 100}};
+        // -1: the rule present.
+        constexpr int kLimits[] = {-1, 0, 50, 100, 150, 200, 300, 500, 800, 1'000};
+        for (const sim::Arena arena : kArenas) {
+            for (const auto& pair : kRoundTrips) {
+                for (const int limit : kLimits) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = *options;
+                        cell.settings.method = methods::Method::kPrediction;
+                        cell.settings.rules.arena = arena;
+                        cell.settings.hit_rule =
+                            limit < 0 ? methods::HitRule::kPresent : methods::HitRule::kRewind;
+                        cell.settings.rewind_limit_ticks =
+                            limit < 0 ? 0 : limit * sim::kTicksPerSecond / 1000;
+                        for (int player = 0; player < sim::kPlayerCount; ++player) {
+                            cell.conditions[player].loss_percent = 5;
+                            cell.conditions[player].latency =
+                                std::chrono::microseconds(pair[player] * 500);
+                        }
+                        cell.seed = seed;
+                        play(cell, true);
+                    }
+                }
+            }
+        }
+        return 0;
+    }
     if (!grid) {
-        play(*options);
+        play(*options, true);
         return 0;
     }
     constexpr methods::Method kMethods[] = {methods::Method::kNaive, methods::Method::kPrediction,
@@ -125,7 +192,7 @@ int main(int argc, char** argv) {
                                 std::chrono::microseconds(pair[player] * 500);
                         }
                         cell.seed = seed;
-                        play(cell);
+                        play(cell, false);
                     }
                 }
             }

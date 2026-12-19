@@ -49,6 +49,10 @@ struct PlayerMetrics {
     int seen_refused = 0;    // Seen on target, but missed.
     int unseen_given = 0;    // Seen off target, but hit.
     int shots_unjudged = 0;  // Pressed on a frame of an earlier round.
+    // Under rewind: shots tested in the past, and how many ticks back each.
+    // Shots dropped for an earlier round are in ServerMetrics.
+    int shots_rewound = 0;
+    std::vector<int> rewind_ticks;
 
     // Hits on this player as their screen shows them, and those with the
     // whole circle hidden from the shooter by a wall, both as shown on the

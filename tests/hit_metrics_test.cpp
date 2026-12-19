@@ -169,3 +169,33 @@ TEST_CASE("rewind gives the high-ping shooter the moving target they saw") {
     CHECK(present.share(1) > 0.9);
     CHECK(rewind.share(1) < 0.1);
 }
+
+TEST_CASE("rewind looks no further back than its limit, and not at all on a perfect network") {
+    for (const sim::Arena arena : kDuelArenas) {
+        CAPTURE(static_cast<int>(arena));
+        methods::Settings settings = duel(methods::Method::kPrediction, arena);
+        settings.hit_rule = methods::HitRule::kRewind;
+        methods::Session perfect(net::Conditions{}, 1, settings);
+        play_duel(perfect, 1);
+
+        settings.buffer_ticks = 2;
+        settings.interpolation_ticks = 3;
+        settings.rewind_limit_ticks = 30;
+        methods::Session late(methods::PlayerConditions{round_trip(30), round_trip(200)}, 1,
+                              settings);
+        play_duel(late, 1);
+        int rewound = 0;
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            CHECK(perfect.metrics(player).shots_rewound == 0);
+            CHECK(perfect.server_metrics(player).dropped_shots == 0);
+            const methods::PlayerMetrics& metrics = late.metrics(player);
+            CHECK(metrics.rewind_ticks.size() == static_cast<std::size_t>(metrics.shots_rewound));
+            for (const int ticks : metrics.rewind_ticks) {
+                CHECK(ticks >= 1);
+                CHECK(ticks <= 30);
+            }
+            rewound += metrics.shots_rewound;
+        }
+        CHECK(rewound > 0);
+    }
+}

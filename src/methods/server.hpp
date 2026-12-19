@@ -16,7 +16,9 @@ struct ServerMetrics {
     // not arrived in time. That input is then never played.
     int missing_inputs = 0;
     // Instant shots refused under rewind because the shooter pressed on a
-    // screen of an earlier round: they had been hit, or had hit, since.
+    // screen of an earlier round: they had been hit, or had hit, since. A
+    // dropped shot leaves no cooldown, so a held button would be refused at
+    // every tick: at most one is counted per cooldown.
     int dropped_shots = 0;
 };
 
@@ -80,6 +82,7 @@ private:
         std::map<std::int64_t, Waiting> waiting;  // All at next or later.
         std::uint32_t played = 0;  // Client tick of the last input played.
         std::uint32_t played_view = 0;  // Its view tick.
+        std::optional<std::uint32_t> last_dropped;  // Tick of the last one counted.
         ServerMetrics metrics;
     };
 

@@ -76,6 +76,14 @@ TEST_CASE("under rewind, a shot pressed on a screen of an earlier round is dropp
             CHECK(duel.score() == 1);
             CHECK(duel.server.metrics(0).dropped_shots == 1);
             CHECK_FALSE(duel.server.state().shots[0].fired);
+            // Held on: refused again, but counted once per cooldown.
+            for (int i = 0; i < sim::kFireCooldownTicks - 1; ++i) {
+                duel.play(kFireRight, 1);
+            }
+            CHECK(duel.score() == 1);
+            CHECK(duel.server.metrics(0).dropped_shots == 1);
+            duel.play(kFireRight, 1);
+            CHECK(duel.server.metrics(0).dropped_shots == 2);
         } else {
             CHECK(duel.score() == 2);
             CHECK(duel.server.metrics(0).dropped_shots == 0);

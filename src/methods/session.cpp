@@ -119,6 +119,12 @@ void Session::tick(const sim::Inputs& pressed) {
         if (server_.state().tick != before.tick) {
             judge_real_tick(before, server_.state(),
                             {server_.played_tick(0), server_.played_tick(1)});
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                if (const std::optional<int> ticks = server_.rewound(player)) {
+                    ++players_[player].metrics.shots_rewound;
+                    players_[player].metrics.rewind_ticks.push_back(*ticks);
+                }
+            }
         }
         for (int player = 0; player < sim::kPlayerCount; ++player) {
             const std::int64_t receiving = read_clock();

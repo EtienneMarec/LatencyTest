@@ -72,7 +72,8 @@ sim::HitContext Server::rewind(sim::Inputs& inputs) {
         }
         const std::int64_t depth = std::int64_t{state_.tick} - view;
         const sim::State* seen = kept(view);
-        if (seen != nullptr && depth <= rewind_limit_ticks_) {
+        // At depth 0 the past is the present.
+        if (seen != nullptr && depth > 0 && depth <= rewind_limit_ticks_) {
             context.target[player] = seen->players[1 - player].position;
         }
     }
@@ -81,9 +82,16 @@ sim::HitContext Server::rewind(sim::Inputs& inputs) {
         // during the cooldown: play the tick once to see.
         const sim::State probe = sim::step(state_, inputs, context);
         for (int player = 0; player < sim::kPlayerCount; ++player) {
-            if (stale[player]) {
-                inputs[player].buttons &= static_cast<std::uint8_t>(~sim::kFire);
-                queues_[player].metrics.dropped_shots += probe.shots[player].fired ? 1 : 0;
+            if (!stale[player]) {
+                continue;
+            }
+            inputs[player].buttons &= static_cast<std::uint8_t>(~sim::kFire);
+            Queue& queue = queues_[player];
+            if (probe.shots[player].fired &&
+                (!queue.last_dropped ||
+                 probe.tick - *queue.last_dropped >= sim::kFireCooldownTicks)) {
+                ++queue.metrics.dropped_shots;
+                queue.last_dropped = probe.tick;
             }
         }
     }
