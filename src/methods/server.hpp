@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 
+#include "methods/settings.hpp"
 #include "protocol/messages.hpp"
 #include "sim/sim.hpp"
 
@@ -14,6 +15,9 @@ struct ServerMetrics {
     // Ticks played with a copy of the previous input, because the right one had
     // not arrived in time. That input is then never played.
     int missing_inputs = 0;
+    // Instant shots refused under rewind because the shooter pressed on a
+    // screen of an earlier round: they had been hit, or had hit, since.
+    int dropped_shots = 0;
 };
 
 // The server of every method that has one. It plays each player's inputs in
@@ -25,10 +29,13 @@ struct ServerMetrics {
 // the input of client tick T is played buffer_ticks after the first input
 // received from that player would have let it. A larger buffer misses fewer
 // inputs and adds the same delay to everything.
+//
+// Under HitRule::kRewind the server keeps its last states, and tests an
+// instant shot against the opponent of the state the shooter was looking at.
 class Server {
 public:
-    explicit Server(int buffer_ticks, sim::Rules rules = {})
-        : buffer_ticks_(buffer_ticks), state_(sim::initial_state(rules)) {}
+    explicit Server(int buffer_ticks, sim::Rules rules = {},
+                    HitRule hit_rule = HitRule::kPresent, int rewind_limit_ticks = 0);
 
     void receive(int player, const protocol::InputMessage& message);
 
@@ -49,6 +56,12 @@ public:
     [[nodiscard]] const ServerMetrics& metrics(int player) const {
         return queues_[player].metrics;
     }
+    // For a shot fired in the last tick and tested in the past, how many
+    // ticks back. Empty if no shot, or tested in the present.
+    [[nodiscard]] std::optional<int> rewound(int player) const { return rewound_[player]; }
+
+    // States kept for rewind: one second and a little more.
+    static constexpr int kKeptStates = 64;
 
 private:
     // Inputs further ahead than this are refused, so that a wrong packet cannot
@@ -72,9 +85,19 @@ private:
 
     // The input to play now, and moves to the next one.
     sim::PlayerInput take(int player);
+    // The state of this tick, if kept.
+    [[nodiscard]] const sim::State* kept(std::uint32_t tick) const;
+    // Under rewind: where each shot looks for its target, and which shots
+    // are dropped (their fire button is cleared from `inputs`).
+    sim::HitContext rewind(sim::Inputs& inputs);
 
     int buffer_ticks_;
+    HitRule hit_rule_;
+    int rewind_limit_ticks_;
     sim::State state_;
+    std::array<sim::State, kKeptStates> history_{};  // By tick modulo kKeptStates.
+    std::uint32_t round_start_ = 0;  // Tick of the first state of this round.
+    std::array<std::optional<int>, sim::kPlayerCount> rewound_{};
     sim::Inputs inputs_{};
     std::array<Queue, sim::kPlayerCount> queues_;
 };

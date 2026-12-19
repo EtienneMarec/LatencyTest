@@ -25,6 +25,13 @@ enum class Method : std::uint8_t {
     return "?";
 }
 
+// How the server judges an instant shot. Naive and rollback ignore it.
+enum class HitRule : std::uint8_t {
+    kPresent,  // Against the opponent where the server has them now.
+    kRewind,   // Against the opponent where the shooter's screen showed them
+               // (the input's view tick), if at most rewind_limit_ticks old.
+};
+
 // With prediction, each screen mixes two moments: the player's own circle is
 // in the present, the opponent's in the past. Bullets can follow either.
 enum class BulletView : std::uint8_t {
@@ -48,6 +55,11 @@ struct Settings {
     // All in the present by default: a bullet then touches the player it
     // hits, at the cost of appearing ahead of the opponent who fires it.
     BulletView bullets = BulletView::kAllPredicted;
+    // Prediction: how the server judges instant shots, and how far back
+    // rewind may look. 12 ticks is 200 ms, the value published for CS2
+    // (not verified).
+    HitRule hit_rule = HitRule::kPresent;
+    int rewind_limit_ticks = 12;
     // Rollback: ticks between a key press and the game tick it is played at.
     // Each one delays the player's own keys, and gives the opponent's keys one
     // more tick to arrive before they are needed. 2 was chosen after the

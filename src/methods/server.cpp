@@ -2,6 +2,14 @@
 
 namespace methods {
 
+Server::Server(int buffer_ticks, sim::Rules rules, HitRule hit_rule, int rewind_limit_ticks)
+    : buffer_ticks_(buffer_ticks),
+      hit_rule_(hit_rule),
+      rewind_limit_ticks_(rewind_limit_ticks),
+      state_(sim::initial_state(rules)) {
+    history_[0] = state_;
+}
+
 void Server::receive(int player, const protocol::InputMessage& message) {
     Queue& queue = queues_[player];
     const std::int64_t newest = message.tick;
@@ -43,14 +51,68 @@ sim::PlayerInput Server::take(int player) {
     return taken.input;
 }
 
+const sim::State* Server::kept(std::uint32_t tick) const {
+    const sim::State& state = history_[tick % kKeptStates];
+    return state.tick == tick && tick <= state_.tick ? &state : nullptr;
+}
+
+sim::HitContext Server::rewind(sim::Inputs& inputs) {
+    sim::HitContext context;
+    std::array<bool, sim::kPlayerCount> stale{};
+    bool any_stale = false;
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const std::uint32_t view = queues_[player].played_view;
+        if ((inputs[player].buttons & sim::kFire) == 0 || view == 0) {
+            continue;  // No shot, or no screen yet: the present.
+        }
+        if (view < round_start_) {
+            stale[player] = true;
+            any_stale = true;
+            continue;
+        }
+        const std::int64_t depth = std::int64_t{state_.tick} - view;
+        const sim::State* seen = kept(view);
+        if (seen != nullptr && depth <= rewind_limit_ticks_) {
+            context.target[player] = seen->players[1 - player].position;
+        }
+    }
+    if (any_stale) {
+        // Only a shot that would really leave is dropped, not a button held
+        // during the cooldown: play the tick once to see.
+        const sim::State probe = sim::step(state_, inputs, context);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            if (stale[player]) {
+                inputs[player].buttons &= static_cast<std::uint8_t>(~sim::kFire);
+                queues_[player].metrics.dropped_shots += probe.shots[player].fired ? 1 : 0;
+            }
+        }
+    }
+    return context;
+}
+
 protocol::StateMessage Server::tick() {
+    rewound_ = {};
     if (!sim::match_over(state_)) {
         sim::Inputs inputs;
         for (int player = 0; player < sim::kPlayerCount; ++player) {
             inputs[player] = take(player);
         }
+        sim::HitContext context;
+        if (hit_rule_ == HitRule::kRewind && state_.rules.weapon == sim::Weapon::kHitscan) {
+            context = rewind(inputs);
+        }
         inputs_ = inputs;
-        state_ = sim::step(state_, inputs_);
+        const sim::State before = state_;
+        state_ = sim::step(state_, inputs_, context);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            if (state_.shots[player].fired && context.target[player]) {
+                rewound_[player] = static_cast<int>(before.tick - queues_[player].played_view);
+            }
+        }
+        if (state_.round != before.round) {
+            round_start_ = state_.tick;
+        }
+        history_[state_.tick % kKeptStates] = state_;
     }
     // Sent even after the end, so that both screens get the last state.
     protocol::StateMessage message{.state = state_, .inputs = inputs_};

@@ -98,12 +98,16 @@ struct Refusals {
     double share(int ping) const { return static_cast<double>(refused[ping]) / seen[ping]; }
 };
 
-Refusals refusals_30_200(methods::Method method, sim::Arena arena) {
+Refusals refusals_30_200(methods::Method method, sim::Arena arena,
+                         methods::HitRule rule = methods::HitRule::kPresent,
+                         int rewind_limit_ticks = 0) {
     Refusals result;
     for (const bool swapped : {false, true}) {
         methods::Settings settings = duel(method, arena);
         settings.buffer_ticks = 2;
         settings.interpolation_ticks = 3;
+        settings.hit_rule = rule;
+        settings.rewind_limit_ticks = rewind_limit_ticks;
         const methods::PlayerConditions conditions =
             swapped ? methods::PlayerConditions{round_trip(200), round_trip(30)}
                     : methods::PlayerConditions{round_trip(30), round_trip(200)};
@@ -149,4 +153,19 @@ TEST_CASE("with prediction, a high-ping shooter is refused when the target is st
     REQUIRE(peek.seen[1] > 0);
     CHECK(crossing.share(1) > 0.9);
     CHECK(peek.share(1) < 0.1);
+}
+
+TEST_CASE("rewind gives the high-ping shooter the moving target they saw") {
+    // The same duels as above, on kCrossing, with the server rewinding up to
+    // 500 ms (30 ticks). The depth needed is about the round trip (12 ticks),
+    // the server buffer (2) and the interpolation (3), plus jitter.
+    const Refusals present =
+        refusals_30_200(methods::Method::kPrediction, sim::Arena::kCrossing);
+    const Refusals rewind = refusals_30_200(methods::Method::kPrediction, sim::Arena::kCrossing,
+                                            methods::HitRule::kRewind, 30);
+    MESSAGE("prediction, crossing, 200 ms: refused ", present.refused[1], "/", present.seen[1],
+            " under present, ", rewind.refused[1], "/", rewind.seen[1], " under rewind");
+    REQUIRE(rewind.seen[1] > 0);
+    CHECK(present.share(1) > 0.9);
+    CHECK(rewind.share(1) < 0.1);
 }

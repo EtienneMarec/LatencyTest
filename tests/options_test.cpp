@@ -61,6 +61,24 @@ TEST_CASE("the weapon and the arena are read") {
     CHECK(cli::parse_options(peek)->settings.rules.arena == sim::Arena::kPeek);
 }
 
+TEST_CASE("the hit rule and the rewind limit are read") {
+    CHECK(cli::parse_options({})->settings.hit_rule == methods::HitRule::kPresent);
+    CHECK(cli::parse_options({})->settings.rewind_limit_ticks == 12);  // 200 ms.
+    const std::vector<const char*> arguments{"--hit-rule", "rewind", "--rewind-limit", "1000"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->settings.hit_rule == methods::HitRule::kRewind);
+    CHECK(options->settings.rewind_limit_ticks == 60);
+    // Whole ticks, rounded down: 50 ms is 3 ticks, 60 ms too.
+    const std::vector<const char*> sixty{"--rewind-limit", "60"};
+    CHECK(cli::parse_options(sixty)->settings.rewind_limit_ticks == 3);
+    // No further back than the server keeps.
+    const std::vector<const char*> deep{"--rewind-limit", "1100"};
+    CHECK_FALSE(cli::parse_options(deep).has_value());
+    const std::vector<const char*> rule{"--hit-rule", "claim"};
+    CHECK_FALSE(cli::parse_options(rule).has_value());
+}
+
 TEST_CASE("rollback options are read") {
     const std::vector<const char*> arguments{"--method", "rollback", "--delay", "2",
                                              "--limit",  "12",       "--late",  "10",

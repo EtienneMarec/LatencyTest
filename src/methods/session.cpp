@@ -67,7 +67,9 @@ Session::Session(const PlayerConditions& conditions, std::uint64_t seed, const S
 
 Session::Session(const PlayerConditions& conditions, util::Random seeds, const Settings& settings)
     : settings_(settings),
-      server_(settings.buffer_ticks, settings.rules),
+      server_(settings.buffer_ticks, settings.rules,
+              settings.method == Method::kPrediction ? settings.hit_rule : HitRule::kPresent,
+              settings.rewind_limit_ticks),
       clients_{make_client(0, settings), make_client(1, settings)},
       peers_{make_peer(0, settings), make_peer(1, settings)},
       reference_(sim::initial_state(settings.rules)),

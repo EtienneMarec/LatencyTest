@@ -4,6 +4,8 @@
 #include <iterator>
 #include <string_view>
 
+#include "methods/server.hpp"
+
 namespace cli {
 
 namespace {
@@ -86,6 +88,16 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
                     options.settings.rules.arena = static_cast<sim::Arena>(arena);
                 }
             }
+        } else if (name == "--hit-rule") {
+            ok = text == "present" || text == "rewind";
+            options.settings.hit_rule =
+                text == "rewind" ? methods::HitRule::kRewind : methods::HitRule::kPresent;
+        } else if (name == "--rewind-limit") {
+            // The server keeps kKeptStates states, the newest included.
+            constexpr int kMaxMs = (methods::Server::kKeptStates - 1) * 1000 / sim::kTicksPerSecond;
+            int ms = 0;
+            ok = parse(text, kMaxMs, ms);
+            options.settings.rewind_limit_ticks = ms * sim::kTicksPerSecond / 1000;
         } else if (name == "--bullets") {
             ok = text == "own" || text == "all";
             options.settings.bullets =
