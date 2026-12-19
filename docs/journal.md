@@ -861,3 +861,113 @@ Made with:
 build/msvc/src/tools/Release/latency_hit_tool.exe --grid > docs/data/step9-hits.csv
 python scripts/hit_table.py
 ```
+
+## 2026-12-19: step 10, the rule `rewind`
+
+Plan: [step 10](superpowers/plans/2026-12-18-hit-registration-plan.md).
+
+**What was built.**
+- Every input sent to the server carries `view_tick`: the server tick of the
+  opponent on the screen the key was pressed on (interpolated tick included).
+  4 more bytes per input; protocol version 3.
+- `--hit-rule rewind` (prediction only; naive and rollback ignore it): the
+  server keeps its last 64 states and tests an instant shot against the
+  opponent where the shooter's screen showed them, if that screen is at most
+  `--rewind-limit` old (default 200 ms, the value published for CS2, not
+  verified). Older, the shot is judged on the present. A shot pressed on a
+  screen of an earlier round is dropped: the player has been hit, or has hit,
+  since. The default rule stays `present`: the step 7 and step 9 CSVs are
+  unchanged, byte for byte.
+- Measures: shots tested in the past and how far back, shots dropped.
+- `latency_hit_tool --sweep`: prediction under `present`, then `rewind` with
+  the limit at 0, 50, 100, 150, 200, 300, 500, 800 and 1,000 ms; 30/200 and
+  100/200 both ways round; peek, crossing and walls; 5% loss; seeds 1 to 8:
+  960 matches in about 30 s. `python scripts/measure.py` now also plays it
+  into `docs/data/step10-rewind.csv` and draws
+  [the chart](media/step10-rewind.png).
+
+**Proof.** The sweep gives the same CSV in the four builds, byte for byte
+(SHA-256 starting 431ae62232c4f553), with no compiler warning; `ctest`
+passes in the four; `python scripts/measure.py` remakes it and leaves
+`step7-grid.csv` unchanged. Tests: a shot whose screen is 10 ticks old hits
+the opponent where they were with a limit of 10 or 12 ticks, and misses with
+9; a shot from an earlier round's screen is dropped under `rewind` and plays
+under `present`; on a perfect network nothing is rewound or dropped.
+
+At 30/200 ms, 5% loss, 8 seeds and both seat orders summed. Refused: of the
+shots the shooter's screen showed on target. Cover: of the hits the player
+took, those with their whole circle hidden on their own screen.
+
+| Arena | Rule | 30 ms player: refused / cover / rounds won | 200 ms player: refused / cover / rounds won |
+|---|---|---|---|
+| Crossing | present | 98% (47/48) / no hit taken / 7 of 7 | 100% (298/298) / 100% (7/7) / 0 of 7 |
+| Crossing | rewind 200 ms | 0% (0/8) / no hit taken / 8 of 8 | 100% (337/337) / 100% (8/8) / 0 of 8 |
+| Crossing | rewind 1,000 ms | 0% (0/291) / 100% (290/290) / 291 of 581 | 0% (0/290) / 100% (291/291) / 290 of 581 |
+| Peek | present | 4% (27/705) / 0% / 678 of 1,354 | 0% (3/679) / 0% / 676 of 1,354 |
+| Peek | rewind 1,000 ms | 0% (0/715) / 1% (9/663) / 715 of 1,364 | 7% (48/711) / 0% (3/715) / 663 of 1,364 |
+| Walls | present | 0% (2/654) / 0% / 652 of 923 | 5% (17/361) / 0% / 344 of 923 |
+| Walls | rewind 1,000 ms | 0% (0/635) / 0% / 635 of 922 | 0% (0/363) / 0% / 363 of 922 |
+
+(Rounds won can add up to more than the rounds: a trade scores for both.)
+
+**What the numbers say.**
+- *How far back is the round trip plus 83 ms.* The rewind's median per match,
+  at a limit of 1,000 ms, was 133 ms for the 30 ms player and 300 ms for the
+  200 ms player, in every arena: the round trip, plus
+  the server buffer (2 ticks) and the interpolation (3 ticks), plus the tick
+  boundaries. So a limit of 200 ms covers the 30 ms player and never the
+  200 ms player: at 200 ms the 200 ms shooter is still refused 337 times out
+  of 337 in `crossing`, as under `present`. The 100 ms player sits at the
+  edge: 88% refused at 200 ms, none at 300 ms. A "200 ms limit" means
+  different pings in different games, depending on what they add to the
+  round trip.
+- *Rewind makes the crossing playable.* With a limit of 500 ms or more,
+  nothing seen is refused, and the rounds split evenly (291 and 290 of 581)
+  instead of the match being stuck in one round.
+- *The price: every hit on the runner lands behind cover.* At 1,000 ms, all
+  581 hits taken in `crossing` came with the runner's whole circle hidden on
+  their own screen, for both pings. The shot is judged where the shooter saw
+  the runner, a reaction time plus a rewind ago, and the runner's own screen
+  is ahead of the server; by then they have reached the next cover
+  (reasoning, not measured separately). Under `present` at 30/30 it was 36%.
+- *Peek and walls barely move.* In `peek` the holder stands still, so the
+  past and the present are the same place; the wins stay even (715 and 663
+  of 1,364). In `walls` the 30 ms player keeps the edge: 652 rounds to 344
+  under `present`, 635 to 363 at 1,000 ms. Rewind does not take the low-ping
+  player's earlier view of the opponent away.
+- *Not explained:* in `peek`, the 200 ms player's seen hits refused go from
+  0% (3/679) under `present` to 7% (48/711) under `rewind`, at every limit,
+  even 1,000 ms where all their shots are rewound. Rewind moves the target,
+  not the shooter: a 200 ms peeker who sees themselves out of cover may still
+  be behind the wall on the server. That is a guess; refusals are not split
+  by role or by wall.
+
+**Failures.**
+- A test expected a fire button held during the cooldown, on an old screen,
+  not to count. A new round resets the cooldown, so it really fires: the test
+  was wrong, removed.
+- The first count of dropped shots gave 99 for 22 shots fired in one match: a
+  dropped shot leaves no cooldown, so a held button was refused at every
+  tick. Now counted at most once per cooldown. Even so, in `peek` the 200 ms
+  player has about 1,050 dropped shots for 735 fired: the duelist keeps
+  firing for 300 ms on the old round's screen after every hit.
+- A limit of 250 ms in a test gave no rewound shot at all in `crossing` at
+  30/200 (the 200 ms player needs 300 ms); the test uses 500 ms.
+
+**Not checked.**
+- Rewind in the window by hand.
+- Shots from the shooter's own past position (the other half of what a
+  client saw) are not tried: the design rewinds the target only, as Source
+  does.
+
+**Decisions**
+- Default limit 200 ms; sweep at 5% loss only (user's choices).
+- A rewind of 0 ticks is counted as "in the present".
+- `view_tick` is a 32-bit tick per input rather than a delta: simpler, and
+  no simulated loss depends on the size of a packet.
+
+Made with:
+
+```
+python scripts/measure.py
+```

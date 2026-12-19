@@ -34,8 +34,9 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Test: `ctest --preset msvc-debug` (same names); all four must pass
 - Window check: `latency_app --smoke out.png` plays 240 bot ticks, saves the last frame, exits
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
-- Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv
-  and the step 7 charts; step7-grid.csv must not change
+- Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
+  step10-rewind.csv and their charts; step7-grid.csv and step10-rewind.csv must not change
+  (the step 7 timing files do change: restore them unless times are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - UDP proof: `powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1` plays 6 matches
