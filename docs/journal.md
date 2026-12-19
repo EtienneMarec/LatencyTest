@@ -694,3 +694,170 @@ Made with:
 ```
 python scripts/measure.py
 ```
+
+## 2026-12-19: step 9, hit registration with the rule `present`
+
+Design: [hit registration](superpowers/specs/2026-12-18-hit-registration-design.md),
+plan: [step 9](superpowers/plans/2026-12-18-hit-registration-plan.md).
+
+**What was built.**
+- Rules chosen before the match and kept in the state: a weapon (slow bullets,
+  or `kHitscan`, an instant shot along a free aim) and an arena (`open`,
+  `walls`, `peek`, `crossing`). The defaults play the game of steps 1 to 7; the
+  fixed replay hash changed once, because the state now hashes the rules.
+- Aim in every input (-127 to 127 per axis), walls that stop players and slow
+  bullets, spawns per arena. In `peek` and `crossing` one player moves and the
+  other holds; roles swap on every round, and a round ends on a hit.
+- `sim::ray_hits` and a hit context: `step()` can be told where each shot
+  looks for its target. Today every server uses the target's present position
+  (the rule `present`); steps 10 and 11 will fill the context differently.
+- One network per player (`--rtt 30,200`). With a server, each player's
+  conditions apply to their link both ways; on the rollback peer link, to the
+  packets that player sends (the sum would have changed the step 7 grid).
+- Prediction plays its own instant shots against the opponent where its
+  screen shows them; it does not guess the opponent's shots.
+- The window: `--weapon`, `--arena`, mouse aim for Blue, walls, tracers.
+- `bots::Duelist`: fires on sight after a seeded reaction of 150 to 300 ms,
+  with a seeded aim error; peeker and holder, runner and shooter (the runner
+  never fires), or hunters walking the shortest way around the walls.
+- Per-shot measures in `Session`: each shot of the real game is compared with
+  the frame the shooter's screen showed when they pressed (seen on target and
+  refused, seen off target and given); each hit taken, with whether the whole
+  circle was behind a wall on the target's screen; rounds won by role.
+- `latency_hit_tool --grid`: 3 methods, the arenas `peek`, `crossing` and
+  `walls`, the round trip pairs 30/30, 30/100, 30/200, 100/200 and 30/300 ms,
+  each also with the seats swapped, losses of 0 and 5%, seeds 1 to 8:
+  1,296 matches, one CSV row per player, in about 30 s.
+  `python scripts/hit_table.py` prints the table below from it.
+
+**Proof.** The grid gives the same `docs/data/step9-hits.csv` in the four
+builds, byte for byte (SHA-256 starting 400876bd38d74c63), with no compiler
+warning; `ctest` passes in the four; `latency_delay_tool --grid` still gives
+the committed `step7-grid.csv` byte for byte. On a perfect network no shot is
+refused, none is given unseen and no hit is taken behind cover (test, 3
+methods, 3 arenas). The UDP proof of step 6 was run again, since every
+message now carries aims and the hello carries the rules: the same hash at
+every one of the 3,600 ticks in 6 matches out of 6 (default rules: slow
+bullets, open arena).
+
+At 5% loss, 8 seeds and both seat orders summed; at 30/30 the two players
+are pooled. "Seen hits refused": of the
+shots the shooter's screen showed on target, the share the real game counted
+as a miss. "Behind cover": of the hits a player took, the share where their
+screen, on the frame before, showed their whole circle hidden from the
+shooter. Rollback has no server: its real game is the one played with every
+key.
+
+| Method | Arena | Player | Seen hits refused | Hits taken behind cover |
+|---|---|---|---|---|
+| Naive | peek | 30/30 | 62% (901/1462) | 0% (0/561) |
+| Naive | peek | 30 vs 200 | 57% (1052/1855) | 0% (0/5) |
+| Naive | peek | 200 vs 30 | 100% (1050/1055) | 0% (0/803) |
+| Prediction | peek | 30/30 | 3% (22/787) | 0% (2/765) |
+| Prediction | peek | 30 vs 200 | 4% (27/705) | 0% (0/676) |
+| Prediction | peek | 200 vs 30 | 0% (3/679) | 0% (0/678) |
+| Prediction | crossing | 30/30 | 94% (183/194) | 36% (12/33) |
+| Prediction | crossing | 30 vs 200 | 98% (47/48) | no hit taken |
+| Prediction | crossing | 200 vs 30 | 100% (298/298) | 100% (7/7) |
+| Rollback | peek | 30/30 | 22% (246/1131) | 0% (0/885) |
+| Rollback | peek | 30 vs 200 | 20% (214/1067) | 0% (0/896) |
+| Rollback | peek | 200 vs 30 | 19% (209/1105) | 0% (0/853) |
+| Rollback | crossing | 30/30 | 27% (89/326) | 0% (0/281) |
+| Rollback | crossing | 30 vs 200 | 21% (67/317) | 0% (0/300) |
+| Rollback | crossing | 200 vs 30 | 25% (82/323) | 0% (0/298) |
+
+Naive in `crossing` is left out: 12 to 21 seen hits per line, too few to
+read. Loss 0% gives the same picture within 5 points (`--loss 0`).
+
+**What the numbers say.**
+- *Naive favors the low ping outright.* The 200 ms player's seen hits are all
+  refused but 5; in `peek` they won 5 rounds of 807, in `walls` 95 of 787.
+  Even at 30/30, 62% are refused: naive shows the shooter's own circle late
+  too, and the target has moved on by the time the server plays the shot
+  (reasoning, not measured separately).
+- *Prediction gives the peeker every round, whatever the ping.* In `peek`, the
+  holder won 3 rounds of 763 at 30/30 and none of 1,354 at 30/200. The holder
+  stands still, so the peeker's screen shows them where they are; the holder
+  sees the peeker late (one way, the buffer and 3 ticks of interpolation) and
+  reacts too late (reasoning, not measured separately). Hits on a still
+  target are given (0 to 4% refused).
+- *Prediction cannot hit a moving target under `present`.* In `crossing`,
+  94% of the seen hits are refused at 30/30 and 98 to 100% with a 200 ms side:
+  the shooter's screen shows the runner in the past, and the server judges
+  the shot on where the runner is now. The 16 matches at 30/200 gave 7 rounds
+  in all, each won by the 30 ms shooter: a holder who never hits keeps the
+  runner running for the whole match. This is what the rule `rewind` of step 10 is for.
+- *Prediction's runner is shot behind cover.* The runner's screen shows their
+  own circle ahead of the server. The 200 ms runner was hit 7 times, all with
+  their whole circle behind the wall on their own screen; at 30/30, 12 of 33.
+- *Rollback is even, but refuses a fifth of what it shows.* Seen hits refused
+  stay between 19 and 27% whatever the pings. A key is played 2 ticks after
+  it is pressed (the input delay), so a moving target has moved on when the
+  shot leaves (reasoning, not measured separately). No hit is taken behind
+  cover. Wins stay even in `peek` (853 and 896 rounds); in `walls` the 200 ms
+  player won 473 rounds and the 30 ms player 407. Each player's own packets
+  carry their latency, so the 200 ms player sees the other after 15 ms and is
+  seen after 100 ms; that this explains the gap is a guess, not measured.
+
+**Found while building.**
+- *Shots were judged after the tick's movement*, while the player aims on the
+  frame before. With prediction, the state received after a hit is already the
+  next round, so "the frame the shot is drawn on" showed the respawned
+  opponent. Rule changed: an instant shot fires from, and is tested against,
+  the positions at the start of the tick. Slow bullets unchanged, step 7 grid
+  identical. Side effect: with no aim, the facing used is the one before this
+  tick's move.
+- *Prediction and the opponent's shots:* under hitscan, the client does not
+  guess them. Test: at 200 ms, Blue sees a hit, the server refuses it, and
+  Blue's circle jumps back more than 100 px.
+- *The duelist, perfect network, 8 seeds:* `peek` 122 to 126 rounds, the
+  peeker winning 49 to 61%; `crossing` 37 to 55 rounds, the holder winning all
+  of them (the runner never fires); `walls` 61 to 68; `open` 273 to 283.
+- *Shots "unjudged"* are pressed on a frame of an earlier round: the bot keeps
+  firing for a few ticks into the next round.
+
+**Failures.**
+- The duelist's greedy choice of waypoint oscillated, stuck at (302, 227) for a
+  whole match; replaced by a shortest path over the waypoints, keeping a
+  waypoint until it is reached.
+- Its aim error was never drawn again: the cooldown is decremented before the
+  fire test, so no screen showed it at 0. It is now drawn again when the bot's
+  own shot shows. A runner stuck at the bottom gave 4 rounds per match in
+  `crossing`: it now turns back.
+- Counting rounds by the sum of the scores, then by `state.round` in the
+  screen, changed 4 lines of the step 7 grid; undone, a separate
+  `Screen::own_round` field was added.
+- With rollback, a trade found late added a hit to a round the screen had
+  already left, and counted it "behind cover" against the next round's frame;
+  cover is now judged only when the hit ends the round shown.
+- The planned test, "on `crossing` at 30/200 the high-ping shooter is refused
+  more", could not hold: a 200 ms shooter never hits the runner, the match
+  stays in its first round and the 30 ms player gets 1 seen hit in two
+  matches. And with prediction the claim is false in `peek` (2/88 at 30 ms,
+  0/86 at 200 ms). The tests now check what was measured (user's choice):
+  naive in `peek`, the high ping refused more; prediction at 200 ms, refused
+  on `crossing`, given on `peek`.
+- The first hit grid put the 30 ms player always in seat 0, who runs first:
+  with prediction in `crossing`, the 30 ms player never shot. The swapped
+  pairs were added (user's choice), rather than a time limit per round, which
+  would have been a new game rule.
+
+**Not checked.**
+- Mouse aim in the window has not been tried by hand.
+- The cover test treats a circle as hidden when its centre and its two sides
+  across the line of sight are; a corner can cut between them.
+
+**Decisions**
+- The bots draw their reaction times and aim errors from the match seed, so
+  the 8 seeds are 8 different duels, not one duel on 8 networks.
+- Jitter (10 ms), duplicates and reordering (1% each), the server buffer
+  (2 ticks), interpolation (3 ticks) and the rollback input delay (2 ticks)
+  stay at their defaults in the grid.
+- No time limit per round: the rules of the duels stay as designed.
+
+Made with:
+
+```
+build/msvc/src/tools/Release/latency_hit_tool.exe --grid > docs/data/step9-hits.csv
+python scripts/hit_table.py
+```

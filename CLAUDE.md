@@ -36,6 +36,8 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv
   and the step 7 charts; step7-grid.csv must not change
+- Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
+  `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - UDP proof: `powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1` plays 6 matches
   between two `latency_peer` processes (about 6 minutes) and compares their hashes
 

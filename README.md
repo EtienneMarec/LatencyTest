@@ -39,12 +39,18 @@ At 150 ms round trip and 5% loss:
 | 6 | Real UDP | two processes over UDP on one PC, target conditions added: same hash for every one of the 3600 ticks in 6 matches out of 6, including with one clock running 1% fast; [script](scripts/udp_proof.ps1), [windows](docs/media/udp-windows.png) |
 | 7 | Automated measurements | `python scripts/measure.py` remakes the 960 matches of the grid (3 methods, 5 round trips, 4 losses, 8 seeds, 2 kinds of bots) byte for byte, and the charts: [delay](docs/media/step7-delay.png), [jumps](docs/media/step7-jumps.png), [work per tick](docs/media/step7-compute.png), [rollback cost](docs/media/step7-rollback-cost.png) (8 ticks: about 0.4 µs) |
 | 8 | Showcase | |
+| 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 5 of the 200 ms player's 1,055 on-screen hits; prediction never hits a running target (94% refused at 30/30) and gives the peeker all but 3 of 2,117 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
 
 ## Rules
 
 Two players in a closed arena, 60 ticks per second, 60-second matches. Move in
 8 directions, fire in the last direction moved. Bullets are slow enough to be
 dodged. A hit scores a point and puts both players back at their start.
+
+Since step 9, `--weapon hitscan` replaces bullets with an instant shot along a
+free aim (Blue aims with the mouse), and `--arena walls|peek|crossing` adds
+walls. In `peek` and `crossing` one player moves and the other holds, and they
+swap roles every round.
 
 | | Move | Fire |
 |---|---|---|
@@ -114,6 +120,18 @@ rollback by depth:
 ```
 python scripts/measure.py
 build/msvc/src/tools/Release/latency_bench.exe
+```
+
+Measure who is right about a hit, as CSV, one line per player: the shots their
+screen showed on target and the real game refused, and the hits they took
+behind a wall on their own screen. Always with the instant shot; each player
+can have their own round trip. `--grid` plays the 1,296 duels of step 9 (about
+30 s in Release), and the script prints the step 9 table from them:
+
+```
+build/msvc/src/tools/Release/latency_hit_tool.exe --method prediction --arena crossing --rtt 30,200
+build/msvc/src/tools/Release/latency_hit_tool.exe --grid > docs/data/step9-hits.csv
+python scripts/hit_table.py
 ```
 
 Play rollback over real UDP, one process per player. On one machine, player N
