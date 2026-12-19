@@ -109,15 +109,6 @@ void move_bullets(Bullets& bullets, Arena arena) {
     }
 }
 
-// The direction of an instant shot: the input's aim, or the facing if the
-// aim is (0, 0).
-Vec2 aim_of(const Player& player, PlayerInput input) {
-    if (input.aim_x == 0 && input.aim_y == 0) {
-        return {player.facing.x * kMaxAim, player.facing.y * kMaxAim};
-    }
-    return {input.aim_x, input.aim_y};
-}
-
 void fire(Player& player, PlayerInput input, Weapon weapon, Bullets& bullets, Shot& shot) {
     if (player.cooldown > 0) {
         --player.cooldown;
@@ -208,6 +199,13 @@ private:
 };
 
 }  // namespace
+
+Vec2 aim_of(const Player& player, PlayerInput input) {
+    if (input.aim_x == 0 && input.aim_y == 0) {
+        return {player.facing.x * kMaxAim, player.facing.y * kMaxAim};
+    }
+    return {input.aim_x, input.aim_y};
+}
 
 std::span<const Rect> walls(Arena arena) {
     switch (arena) {
@@ -331,7 +329,8 @@ State step(const State& state, const Inputs& inputs, const HitContext& context) 
             Shot& shot = next.shots[i];
             if (shot.fired) {
                 const Vec2 target = context.target[i].value_or(next.players[1 - i].position);
-                shot.hit = ray_hits(shot.from, shot.aim, target, next.rules.arena);
+                shot.hit = !context.miss[i] &&
+                           ray_hits(shot.from, shot.aim, target, next.rules.arena);
             }
         }
     }

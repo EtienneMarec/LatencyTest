@@ -194,9 +194,16 @@ struct Rect {
 // where player i's shot looks for the opponent; empty: where the opponent is
 // at the start of the tick, as in a local game. A server that compensates
 // for latency fills it with where the shooter saw the opponent.
+// miss[i]: player i's shot leaves but cannot hit, as a server that refused
+// the shooter's claim decides.
 struct HitContext {
     std::array<std::optional<Vec2>, kPlayerCount> target;
+    std::array<bool, kPlayerCount> miss{};
 };
+
+// The direction an instant shot of this input takes: its aim, or the facing
+// if it has none.
+[[nodiscard]] Vec2 aim_of(const Player& player, PlayerInput input);
 
 // --- Functions ---------------------------------------------------------------
 
