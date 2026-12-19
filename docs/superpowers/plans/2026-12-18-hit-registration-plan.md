@@ -237,18 +237,126 @@ columns.
   1,000 ms: seen hits refused and hits behind cover for each player, and
   rounds won.
 
-## Steps 11 and 12 (outline)
+## Step 11: `claim`, `threshold`, `per_shot` (detailed after step 10's approval)
 
-### Step 11: `claim`, `threshold`, `per_shot`
+Same rules for every task as in steps 9 and 10. `step7-grid.csv`,
+`step9-hits.csv` and `step10-rewind.csv` must not change: the default rule
+stays `present`, and `--grid` and `--sweep` keep their columns.
 
-- `claim`: the input carries the claimed target position; tolerance; cap
-  800 ms; trade window (default 75 ms, swept 0 to 800 ms).
-- `threshold`: the server measures each client's round trip from the input
-  ticks it receives; compensates under the threshold.
-- `per_shot`: the target's newest known position (server state played with
-  its queued inputs) decides whether to compensate.
-- Proof: one table, every rule (and naive and rollback) at the same latency
-  pairs, the three points of view and the duels.
+What step 10 changes in the outline:
+- A rewind needs the round trip plus about 83 ms (buffer and interpolation),
+  so a "limit" and a "ping threshold" are not the same number. `threshold`
+  is measured on the real round trip, which the server measures (task 3).
+- At 1,000 ms, every hit on the runner in `crossing` lands behind cover on
+  their screen. `per_shot` is the rule built to refuse exactly those; the
+  expectation is that `crossing` goes back to the stuck matches of `present`.
+  If it does, that is a result, not a bug.
+
+### Task 1: explain the 7% in `peek` (before any new rule)
+
+- The 200 ms player's seen hits refused in `peek` go from 0% under `present`
+  to 7% under `rewind`, at every limit (journal, step 10). Guess: rewind
+  moves the target, not the shooter, and a 200 ms peeker who sees themselves
+  out of cover may still be behind the wall on the server.
+- Split `seen_refused` by cause, on the server's side of a refused shot:
+  the line from the shooter (server position) to the target crosses a wall;
+  the target is out of reach of the ray; dropped (earlier round). A test-only
+  diagnostic in `hit_metrics_test.cpp`, not a CSV column, unless it is needed
+  in the table.
+- Proof: the count by cause for peek at 30/200 under `rewind` 1,000 ms, in
+  the journal. If the guess is wrong, the journal says so and what it is.
+
+### Task 2: the rule `claim`, with its trade window
+
+- The prediction client already plays its own shot against what it shows.
+  Under `claim`, an input with the fire bit carries the client's verdict:
+  "hit", with the target position it showed (two i32), or "miss". Encoded
+  only for inputs with the fire bit (1 byte, plus 8 bytes for a hit); no
+  simulated loss depends on a packet's size. Protocol version 4.
+- The server, when it plays a shot under `claim`:
+  - "miss": no hit (the shooter's screen decides; "unseen given" is 0 by
+    construction);
+  - "hit": accepted if the depth (tick played from minus `view_tick`) is at
+    most the cap (800 ms, Hunt's first value), the history at `view_tick` is
+    kept and has the target within `tolerance` px of the claimed position,
+    and the ray from the shooter's server position to the claimed position
+    hits (walls included). Refused claims are counted by reason (too deep,
+    too far from the history, blocked).
+  - **Trade window.** A shot whose `view_tick` is before the round start is
+    dropped as under `rewind`, unless it is a "hit" claim played at most
+    `trade_window` after the round start (the shooter's death): then, if the
+    checks above pass, the shooter scores without a new round. Counted as
+    `trades`.
+- CLI: `--hit-rule claim`, `--claim-tolerance <px>` (default 8: two ticks of
+  movement; the measures say how far claims really are from the history),
+  `--trade-window <ms>` (default 75, Hunt's value since 2024).
+- Measures: `claims_refused` by reason, `trades`, and the gap in px between
+  each claim and the history (median and maximum).
+- Tests (server level, hand-made inputs): a claim matching the history hits;
+  9 px away with a tolerance of 8 is refused and counted; a "miss" is a miss
+  even when `present` would hit; a claim 49 ticks deep is refused; a dead
+  shooter's claim 4 ticks after the death with a window of 75 ms (4 ticks)
+  scores without a new round, 5 ticks after is dropped.
+
+### Task 3: the server measures each round trip; the rule `threshold`
+
+- The input message carries, once, the newest server tick the client has
+  received (u32). On receiving it, the server takes a sample: its current
+  tick minus that tick. Each player's round trip is the median of their last
+  16 samples, in ticks (no floating point; the samples are kept in a fixed
+  array).
+- `--hit-rule threshold`, `--rewind-threshold <ms>` (default 140, the top of
+  Siege's published 100 to 140 ms; unverified): a player whose measured round
+  trip is at most the threshold has their shots judged as `rewind` (with the
+  `--rewind-limit`), others as `present`. The decision is per player, not per
+  shot: that is the difference with `rewind`'s limit to measure (the 100 ms
+  player at a 200 ms limit was refused 88% of the time, shot by shot).
+- Measures: each player's measured round trip (median over the match).
+- Tests: on a perfect network with 100 ms, the measured round trip is 6 ticks
+  (plus at most one); at 30/200, the 30 ms player is compensated and the
+  200 ms player is not.
+
+### Task 4: the rule `per_shot`
+
+- As `rewind`, unless the target is hidden on their own screen as the server
+  can rebuild it: the target where the server state lands once their inputs
+  already received but not yet played are played (the other player's input
+  held), and the shooter where the history has them at the target's newest
+  `view_tick`. Hidden means the same test as "behind cover" in the measures
+  (`hidden()` moves from `session.cpp` to the simulation, where the server can
+  use it). Hidden: the shot is judged as `present`.
+- `--hit-rule per_shot`, with `--rewind-limit` (the table uses 1,000 ms:
+  Lee and Chang compensate whatever the latency).
+- Measures: `shots_cover_refused`, the shots a rewind would have given and
+  the cover test sent back to the present.
+- Tests: a target that is out in the open is hit in the past; a target whose
+  queued inputs take them behind a wall is judged in the present.
+
+### Task 5: the table
+
+- `latency_hit_tool --rules`: naive (present); prediction with `present`,
+  `rewind` 200 ms, `rewind` 1,000 ms, `claim`, `threshold`, `per_shot`;
+  rollback. Pairs 30/30, 30/200, 200/30, 100/200, 200/100; arenas peek,
+  crossing, walls; 5% loss; seeds 1 to 8: 960 matches, one row per player,
+  `--sweep`'s columns plus the new measures.
+- `latency_hit_tool --trades`: `claim` with the trade window at 0, 75, 150,
+  300 and 800 ms, 30/200 both ways round, the three arenas, seeds 1 to 8:
+  240 matches.
+- `scripts/measure.py` plays both into `docs/data/step11-rules.csv` and
+  `step11-trades.csv`; `scripts/rule_table.py` prints the proof table.
+- Four builds, `ctest` in each; both CSVs identical across the four; the
+  step 7, 9 and 10 CSVs unchanged; UDP proof (protocol changed).
+
+### Task 6: proof, journal
+
+- **Proof**: one table at 30/200 (and 100/200 in the CSV): for each rule,
+  each player's seen hits refused (shooter), hits taken behind cover
+  (target), what the server did (rewound, refused claims, trades,
+  cover-refused) and rounds won (duel), per arena. A second, short table:
+  trades and hits behind cover by trade window.
+- Journal entry "step 11", README row, `CLAUDE.md` commands.
+
+## Step 12 (outline)
 
 ### Step 12: write-up
 
