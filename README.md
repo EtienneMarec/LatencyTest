@@ -131,7 +131,10 @@ behind a wall on their own screen. Always with the instant shot; each player
 can have their own round trip. `--grid` plays the 1,296 duels of step 9 (about
 30 s in Release), and the script prints the step 9 table from them. With
 `--hit-rule rewind --rewind-limit <ms>`, prediction's server tests each shot
-against what the shooter saw; `--sweep` plays the 960 duels of step 10:
+against what the shooter saw; `--sweep` plays the 960 duels of step 10. With
+`--hit-rule claim`, the shooter's screen says hit or miss and the server checks
+a hit against its past (`--claim-tolerance <px>`); a player who just died
+still scores a hit claimed within `--trade-window <ms>` of their death:
 
 ```
 build/msvc/src/tools/Release/latency_hit_tool.exe --method prediction --arena crossing --rtt 30,200

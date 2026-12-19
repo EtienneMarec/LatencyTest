@@ -1083,3 +1083,69 @@ changes nothing there; why the freeze widens it is not measured.
 round's frozen time, so the simulation never fires them. The trade window of
 `claim` must therefore judge such a claim on the server, against the history,
 and not by letting the shot through `step`.
+
+## 2026-12-19: step 11, task 2: the rule `claim`, with its trade window
+
+**What it does.** Under `--hit-rule claim` (prediction, instant shots), each
+input with the fire button carries the client's verdict on its shot: "hit",
+with where its screen showed the opponent, or "miss" (protocol version 4: one
+more byte per fire input, eight more for a hit). The client works it out by
+playing ahead of time the very step its screen is about to play, so the claim
+is the hit the player sees. The server:
+
+- gives no hit for a "miss", even where its present would hit;
+- checks a "hit" against the states it kept: the screen is at most 800 ms
+  old (`ClaimRule::limit_ticks`, 48), the opponent claimed is within 8 px of
+  where the server had them on that screen (`--claim-tolerance`), and the
+  ray from the shooter's place on the server reaches the claimed opponent,
+  walls included. A refused claim is a shot that leaves and misses, counted
+  by reason: too old, too far, blocked;
+- **trade window**: a hit claimed on a screen of the round that just ended,
+  by the player who lost it, played at most `--trade-window` after the death
+  (75 ms: 4 ticks), is checked the same way from the shooter's last place in
+  that round, and scores without a new round. Once per round at most.
+
+`sim::step` stays as it was but for one field: `HitContext::miss`, a shot
+that leaves and cannot hit. The trade's point is added by the server after
+the step. With the freeze, the dead shooter's shot lands in the next round's
+frozen time and `step` never fires it, as task 1 foresaw.
+
+**Tests.** Server level, inputs by hand (`tests/claim_test.cpp`): a claim
+matching the past scores (gap 0 px); 9 px away with a tolerance of 8 is
+refused as too far, given with 9; a "miss" stays a miss where `present`
+scores; a claim 48 ticks deep scores, 49 is refused as too old; a shot aimed
+away from the claimed opponent is refused as blocked; a dead shooter's claim
+4 ticks after the death scores without a new round, 5 ticks after does not; a
+window of 0 still takes the tick right after the death; one trade per round;
+an unclaimed shot never trades. **A hole found while writing it**: nothing
+checked that the trader had lost the round, so the winner's own stale claim
+could have traded too. The test "the winner of a round cannot trade in it"
+failed (score 2, 1 trade) before the check, passes after. The bots never hit
+that case: the trade counts below are the same with and without the check.
+Match level (`hit_metrics_test.cpp`): at 30/200 ms, 5% loss, in the three
+duel arenas, no hit the screen did not show is given, every refused seen hit
+is one the server counted, and each point is a hit or a trade.
+
+**Nothing else moved.** `step7-grid.csv` is identical, and the step 9 and
+step 10 CSVs keep the hashes 4908147cd8e5c94d and fb209234e1fcad2d in the
+four builds: under `present` and `rewind` the claim byte is sent but never
+read, and no simulated loss depends on a packet's size.
+
+**First look, not the measure** (task 5 measures it on 8 seeds; this is 4
+seeds, 5% loss, the pairs 30/200, 200/30 and 100/200, printed by a temporary
+probe since removed):
+
+- no claim was refused, for any reason, in 2,138 claimed hits;
+- the opponent claimed was where the server had them in all but 22 of those,
+  and never more than 2 px away: what the screen shows is a state the server
+  sent, except when one was lost and the screen filled in between;
+- trades are many. In `walls` at 30/200, the 200 ms player scored 82 of their
+  116 claimed hits after their death, the 30 ms player 27 of 184; in `peek`
+  at 30/200, the 30 ms peeker 32 of 182. On one seed of `walls`, 30/200, no
+  loss, the 200 ms player's trades went from 5 to 27 to 34 with a window of
+  0, 75 and 150 ms.
+
+So with the tolerance at 8 px, `claim` is close to "the shooter is always
+right" for an honest client, and the trade window is where its cost shows:
+a player who is already dead still scores. Task 5 puts numbers on both, per
+round trip pair.
