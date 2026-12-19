@@ -971,3 +971,59 @@ Made with:
 ```
 python scripts/measure.py
 ```
+
+## 2026-12-19: correction, prediction shot at an opponent from another round
+
+Found in step 11, task 1 ([plan](superpowers/plans/2026-12-18-hit-registration-plan.md)),
+while explaining the step 10 entry's "not explained": in `peek`, the 200 ms
+player's seen hits refused went from 0% under `present` to 7% under `rewind`.
+
+**The cause, traced tick by tick (peek, 30/200, seed 1).** The 30 ms player
+hits; the server starts a new round. The 200 ms client's own circle comes from
+the newest state, so it is in the new round, while the opponent is shown 3
+ticks in the past, still in the old one, close to where the client has just
+respawned. The bot was already firing: the client played that shot against the
+opponent it showed, predicted a win, then a second one (a new round resets the
+cooldown). In that trace its screen ran 2 rounds ahead of the server (round 3
+against 1) for 15 ticks, until its inputs were confirmed. In that time it
+fired at an opponent drawn right next to it, and the server refused. Each
+refused shot was split by cause (new `PlayerMetrics::refused_by_cause`, not in
+the CSVs): from the server's shooter, the target as shown is missed. In a
+diagnostic run (8 seeds, both seat orders, 1,000 ms, 5% loss and 10 ms jitter
+but no duplicated or reordered packet, unlike the sweep: 51 refusals there, 48
+in the sweep), all 51 refusals of the 200 ms player in `peek` under `rewind`
+were of that kind, all on a screen whose own round was ahead of the server's.
+The screens run ahead under `present` too (see the test below), but there only
+1 such shot was refused; why is not shown. A guess: `rewind` drops those
+shots, so the server sets no cooldown on them.
+
+**The fix.** A prediction client does not play, on its own screen, a shot
+pressed at an opponent shown in another round than its own circle: it aims at
+a ghost. The server still judges it. Test: at 30/200 with 5% loss, under
+`present` and `rewind`, 4 seeds each, no screen is ever more than one round
+ahead of the server; before the fix, all 8 runs failed, with screens 4 to 16
+rounds ahead. Another test: every refusal has one cause, and the 200 ms
+holder's refusals in `crossing` are all "the target was elsewhere".
+
+**What changed.** Naive and rollback are untouched; `step7-grid.csv` is
+identical. `step9-hits.csv` (205 rows) and `step10-rewind.csv` (724 rows)
+were remade, identical in the four builds (SHA-256 starting 8fd98278f2384e44
+and 5a160739a5e7bfcc), and the step 10 chart redrawn. The step 9 and step 10
+entries above keep the old numbers; these are the ones that moved:
+
+| Where | Before | After |
+|---|---|---|
+| Step 9, prediction, peek, 30/30: hits taken behind cover | 0% (2/765) | 0% (0/765) |
+| Step 9, prediction, peek, 30 vs 200: seen hits refused | 4% (27/705) | 5% (34/710) |
+| Step 9, prediction, peek, 200 vs 30: seen hits refused | 0% (3/679) | 0% (2/677) |
+| Step 9, prediction, peek: rounds won by the holder | 3 of 2,117 | 3 of 2,114 |
+| Step 10, peek, rewind 1,000 ms, 200 ms player: seen hits refused | 7% (48/711) | 0% (2/669) |
+| Step 10, peek, rewind 1,000 ms, 30 ms player: hits taken behind cover | 1% (9/663) | 0% (0/667) |
+| Step 10, peek, rewind 1,000 ms: rounds won, 30 and 200 ms | 715 and 663 of 1,364 | 704 and 667 of 1,351 |
+
+`crossing` and `walls` did not move in the step 10 table, and neither did the
+depths (133 and 300 ms). The 200 ms player's refusals in `peek` are now 2 or
+3 at every limit.
+
+**Not checked.** The UDP proof was not run again: `latency_peer` plays
+rollback only, and the change is in the prediction client.
