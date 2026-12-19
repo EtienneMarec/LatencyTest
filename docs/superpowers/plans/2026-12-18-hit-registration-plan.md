@@ -164,19 +164,80 @@ These settle details the design left open; the design is updated to match.
   share of seen hits refused and of hits taken behind cover, for the low-ping
   and the high-ping player, against 30/30.
 
-## Steps 10 to 12 (outline)
+## Step 10: `rewind` (detailed after step 9's approval)
 
-### Step 10: `rewind`
+Same rules for every task as in step 9. `step7-grid.csv` and `step9-hits.csv`
+must not change: the default rule stays `present`, and `--grid` keeps its
+columns.
 
-- `InputMessage` gains, per input, the server tick the client showed the
-  opponent at (`view_tick`); the server queue keeps it with the input.
-- The server keeps the last 60 states and, under `rewind`, builds the hit
-  context from the state at `view_tick` if it is at most `limit` behind;
-  dead shooters' shots dropped.
-- Measures: rewind depth per shot.
-- Proof: the limit swept from 0 to 1,000 ms (0, 50, 100, 150, 200, 300, 500,
-  800, 1,000) at 30/200 and 100/200: hits seen and refused, hits taken behind
-  cover, duel win rates. A chart from `scripts/measure.py`.
+### Task 1: `view_tick` in the input message
+
+- `InputMessage` gains, per input, `view_tick`: the server tick of the
+  opponent on the screen the key was pressed on (`Screen::opponent_tick`; for
+  an interpolated opponent, the tick interpolated to; 0 before any state).
+  Encoded as a u32 per input, next to it (simple; the message grows from 6 +
+  3n to 6 + 7n bytes, which no simulated loss depends on).
+- `Session::send_keys` takes it from the client's screen before the update,
+  the same frame as the one the shot is measured against. Rollback's
+  `PeerMessage` is unchanged.
+- The server queue keeps it with each input; `Server::played_view_tick(p)`.
+  A copy played for a missing input keeps the view tick of the input copied.
+- Tests: encode and decode with view ticks; a message with count n is 6 + 7n
+  bytes; the server reports the view tick of the input it played; step 7 and
+  step 9 grids identical.
+
+### Task 2: the rule `rewind`
+
+- `enum class HitRule {kPresent, kRewind}`, `Settings::hit_rule` (default
+  `kPresent`) and `Settings::rewind_limit_ticks`. CLI: `--hit-rule present|
+  rewind` and `--rewind-limit <ms>` (default 200 ms, CS2's published value,
+  unverified; converted to whole ticks, rounded down).
+- The server keeps its last 64 states. Under `kRewind`, when a player's input
+  fires, with depth = (tick the shot is played from) - view_tick:
+  - view_tick in an earlier round than the server's: the shot is dropped
+    (the fire button is cleared before the tick is played; a dead player does
+    not shoot), counted in `ServerMetrics::dropped_shots`;
+  - 0 <= depth <= limit and the state is kept: the hit context targets the
+    opponent where that state had them;
+  - otherwise (no view yet, too deep): as `present`.
+- Naive and rollback ignore the rule (design: naive measures no compensation;
+  rollback has no server).
+- Tests (server level, hand-made inputs): a shot whose view is 10 ticks old,
+  limit 12, hits the opponent where they were 10 ticks ago and misses where
+  they are now; limit 6, the reverse; a view from the previous round is
+  dropped and counted; `present` ignores view ticks. Session level, 30/200 on
+  `crossing`: the 200 ms shooter's seen hits refused fall from about 100% to
+  under 10% with a limit of 300 ms (expected; if not, the reason goes in the
+  journal before the test is changed).
+
+### Task 3: measures
+
+- `PlayerMetrics`: `shots_rewound`, `rewind_ticks` (one per rewound shot),
+  `shots_dropped`. Read from the server after each tick, like the shots.
+- `latency_hit_tool --sweep`: prediction, rule `present` and `rewind` with
+  the limit at 0, 50, 100, 150, 200, 300, 500, 800 and 1,000 ms, round trip
+  pairs 30/200 and 100/200 each both ways round, the arenas peek, crossing
+  and walls, 5% loss, seeds 1 to 8: 960 matches, one row per player, with
+  the `--grid` columns plus rule, limit, shots rewound, rewind median and
+  maximum in ms, shots dropped. `--grid` stays as it is.
+- Tests: on a perfect network nothing is rewound; at 30/200, every rewind is
+  at most the limit.
+
+### Task 4: chart, proof, journal
+
+- `scripts/measure.py` runs `--sweep` into `docs/data/step10-rewind.csv` and
+  draws `docs/media/step10-rewind.png`: columns "seen hits refused", "hits
+  taken behind cover", "rounds won"; rows peek, crossing, walls; x the limit
+  (present drawn as a separate point on the left); one line for the low-ping
+  and one for the high-ping player, solid at 30/200, dashed at 100/200.
+- Four builds, `ctest` in each; the sweep identical across the four; the step
+  7 and step 9 CSVs unchanged.
+- Journal entry "step 10", README row, `CLAUDE.md` command.
+- **Proof**: the chart, and a table at 30/200 with present, 200 ms and
+  1,000 ms: seen hits refused and hits behind cover for each player, and
+  rounds won.
+
+## Steps 11 and 12 (outline)
 
 ### Step 11: `claim`, `threshold`, `per_shot`
 
