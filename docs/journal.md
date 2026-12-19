@@ -1027,3 +1027,59 @@ depths (133 and 300 ms). The 200 ms player's refusals in `peek` are now 2 or
 
 **Not checked.** The UDP proof was not run again: `latency_peer` plays
 rollback only, and the change is in the prediction client.
+
+## 2026-12-19: correction, a held fire button scored on every tick
+
+Found by the user, playing the window by hand under `--weapon hitscan`
+(mouse aim and `present` against `rewind` both behaved as expected): with the
+mouse button held, the tracer showed a shot about every 0.3 s, but the score
+went up on every tick.
+
+**The cause.** A new round resets both cooldowns. With an instant shot, a fire
+button held on the opponent's spawn hits on the first tick of every round.
+Test before the fix: in `open`, player 0 holding fire at player 1's spawn
+scored 60 points in 60 ticks. Slow bullets were spared: a bullet has to
+travel first.
+
+**The rule (the user's choice, among a full cooldown at round start or one
+shot per press).** Under instant shots only, each round starts with both
+players frozen for 20 ticks (a third of a second, no move, no shot), then
+free to move but not to fire for one more cooldown (20 ticks): the first shot
+of a round is at its 41st tick. It lives in `Player::cooldown`, which a round
+starts at 41; a player whose cooldown is above 20 is frozen (a shot never
+sets it that high). No new field: the state's hash, and the recorded hashes
+of steps 1 to 7, are unchanged. Tests: the freeze and the no-fire time tick
+by tick; a held fire button now scores 14 points in 600 ticks, once per round;
+slow bullets start with no freeze.
+
+**What changed.** `step7-grid.csv` is identical (slow bullets). The step 9
+and step 10 CSVs were remade again, identical in the four builds (SHA-256
+starting 4908147cd8e5c94d and fb209234e1fcad2d), and the step 10 chart
+redrawn. Rounds last longer, so there are fewer: at 5% loss in
+the step 9 grid, 2 to 33% fewer by method and arena, except rollback in
+`walls` (3,031 to 3,313). Shots pressed on a screen of an earlier round ("unjudged" in step 9,
+"dropped" under `rewind`) fell to 0 everywhere: they were all the duelist's
+fire button held into the next round, which the freeze now blocks.
+
+| Where (5% loss) | Before | After |
+|---|---|---|
+| Step 9, naive, peek, 200 vs 30: seen hits refused | 100% (1050/1055) | 100% (941/943) |
+| Step 9, prediction, peek: rounds won by the holder | 3 of 2,114 | 0 of 1,700 |
+| Step 9, prediction, crossing, 30/30: seen hits refused | 94% (183/194) | 97% (167/172) |
+| Step 9, prediction, crossing, 30/30: hits taken behind cover | 36% (12/33) | 48% (15/31) |
+| Step 9, rollback, peek: seen hits refused | 19 to 22% | 17 to 20% |
+| Step 10, crossing, rewind 1,000 ms: rounds won, 30 and 200 ms | 291 and 290 of 581 | 206 and 205 of 411 |
+| Step 10, crossing, rewind 1,000 ms: hits on the runner behind cover | 100% (581/581) | 100% (411/411) |
+| Step 10, walls, present, 30/200: rounds won by the 30 ms player | 71% (652/923) | 83% (615/738) |
+| Step 10, shots dropped, all rows | 1,029 to 1,053 per cell in `peek` | 0 |
+
+The depths (133 and 300 ms) did not move, and neither did the shape of the
+step 10 chart: in `crossing`, refusals still fall to 0 at a limit of 500 ms
+for every pair (1 of 207 at 1,000 ms), and the rounds still split evenly from 300 ms. In `walls`,
+the 30 ms player's edge grew from 71% to 83% of the rounds, and rewind still
+changes nothing there; why the freeze widens it is not measured.
+
+**For step 11.** With the freeze, a dead shooter's shots are made in the next
+round's frozen time, so the simulation never fires them. The trade window of
+`claim` must therefore judge such a claim on the server, against the history,
+and not by letting the shot through `step`.

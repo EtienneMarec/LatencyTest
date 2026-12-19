@@ -39,8 +39,8 @@ At 150 ms round trip and 5% loss:
 | 6 | Real UDP | two processes over UDP on one PC, target conditions added: same hash for every one of the 3600 ticks in 6 matches out of 6, including with one clock running 1% fast; [script](scripts/udp_proof.ps1), [windows](docs/media/udp-windows.png) |
 | 7 | Automated measurements | `python scripts/measure.py` remakes the 960 matches of the grid (3 methods, 5 round trips, 4 losses, 8 seeds, 2 kinds of bots) byte for byte, and the charts: [delay](docs/media/step7-delay.png), [jumps](docs/media/step7-jumps.png), [work per tick](docs/media/step7-compute.png), [rollback cost](docs/media/step7-rollback-cost.png) (8 ticks: about 0.4 µs) |
 | 8 | Showcase | |
-| 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 5 of the 200 ms player's 1,055 on-screen hits; prediction never hits a running target (94% refused at 30/30) and gives the peeker all but 3 of 2,114 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
-| 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 581 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
+| 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 2 of the 200 ms player's 943 on-screen hits; prediction never hits a running target (97% refused at 30/30) and gives the peeker all 1,700 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
+| 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 411 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
 
 ## Rules
 
@@ -51,7 +51,9 @@ dodged. A hit scores a point and puts both players back at their start.
 Since step 9, `--weapon hitscan` replaces bullets with an instant shot along a
 free aim (Blue aims with the mouse), and `--arena walls|peek|crossing` adds
 walls. In `peek` and `crossing` one player moves and the other holds, and they
-swap roles every round.
+swap roles every round. With instant shots, each round starts with both
+players frozen for a third of a second, then free to move but not to fire for
+another third.
 
 | | Move | Fire |
 |---|---|---|
