@@ -254,6 +254,10 @@ What step 10 changes in the outline:
 
 ### Task 1: explain the 7% in `peek` (before any new rule)
 
+Done on 2026-12-19. The guess was wrong: the 7% came from a prediction client
+bug (shots at an opponent shown in another round), fixed, with the step 9 and
+10 data remade. See the journal.
+
 - The 200 ms player's seen hits refused in `peek` go from 0% under `present`
   to 7% under `rewind`, at every limit (journal, step 10). Guess: rewind
   moves the target, not the shooter, and a 200 ms peeker who sees themselves
@@ -267,6 +271,10 @@ What step 10 changes in the outline:
   the journal. If the guess is wrong, the journal says so and what it is.
 
 ### Task 2: the rule `claim`, with its trade window
+
+Done on 2026-12-19, approved. As built, a trade also needs the shooter to
+have lost the round, and is checked from their last place in it; the claim
+columns of the CSV wait for task 5. See the journal.
 
 - The prediction client already plays its own shot against what it shows.
   Under `claim`, an input with the fire bit carries the client's verdict:

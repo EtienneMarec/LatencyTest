@@ -1,6 +1,9 @@
 # Hit registration: design
 
-Status: draft, waiting for the user's approval. Reading notes behind it:
+Status: approved on 2026-12-18. Steps 9 and 10 are done; step 11 is under
+way (tasks 1 and 2 done). Where the work departed from this design, the
+journal says so (for instance the round start freeze, added on 2026-12-19).
+Reading notes behind it:
 [docs/research/hit-registration.md](../../research/hit-registration.md).
 
 ## Intent
@@ -100,7 +103,9 @@ How to let a server decide a hit against a past moment without breaking a pure
   the segment from the shooter to the closest point. All in integers: the aim
   vector is at most 127 long, so every product fits in 64 bits. A hit scores
   and restarts the round, as today; two hits on the same tick both score (a
-  trade).
+  trade). Since 2026-12-19 each round starts with both players frozen for 20
+  ticks, then free to move but not to fire for one more cooldown: without it,
+  a fire button held on the opponent's spawn scored on every tick.
 - **Walls** (`kWalls`): a fixed set of axis-aligned rectangles, symmetric so
   neither start is favored. Players cannot enter them (each axis is moved and
   undone separately, so players slide along walls). Slow bullets stop at them.
@@ -147,11 +152,14 @@ Details the rules need:
   under `claim` within the trade window: the shot is then tested in the history
   at `view_tick`, and if it hits, the shooter scores without a new round (the
   round already restarted). This is the "trade" Hunt cut from 800 to 75 ms.
+  As built: only the player who lost the round can trade, once per round,
+  aiming from their last place in that round.
 - **`claim` versus `rewind`.** In this game the opponent a client shows is
   always a past server state, or one interpolated between two, so a claim
   matches the history almost exactly. The expected difference between the two
   rules is the cap (800 ms instead of a tighter limit) and the trade window,
-  not the tolerance; the measures will say whether that holds.
+  not the tolerance; the measures will say whether that holds. A first look
+  (journal, step 11 task 2) agrees: no claim was more than 2 px off.
 - **`per_shot` cover test.** The server does not have the target's screen. It
   uses the target's newest known position: the server state played forward
   with the target's inputs already received but not yet played.

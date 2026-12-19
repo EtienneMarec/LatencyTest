@@ -22,9 +22,11 @@ At 150 ms round trip and 5% loss:
 - [x] the opponent moves without visible teleporting: no displayed move larger
       than twice the maximum speed in one frame (prediction with the default
       settings: none in 16 bot matches);
-- [ ] both machines end in exactly the same state, compared at the last
-      confirmed tick once every message has arrived;
-- [ ] a single command produces the charts comparing the three methods.
+- [x] both machines end in exactly the same state, compared at the last
+      confirmed tick once every message has arrived (rollback: 96 matches
+      with no desync in step 5, then 6 matches over real UDP in step 6);
+- [x] a single command produces the charts comparing the three methods
+      (`python scripts/measure.py`, step 7).
 
 ## Status
 
@@ -41,6 +43,7 @@ At 150 ms round trip and 5% loss:
 | 8 | Showcase | |
 | 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 2 of the 200 ms player's 943 on-screen hits; prediction never hits a running target (97% refused at 30/30) and gives the peeker all 1,700 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
 | 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 411 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
+| 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | in progress. Done: a prediction bug behind step 10's 7% in `peek`, fixed and the data remade; a round start freeze for instant shots; the rule `claim`, tested by hand-made duels. Next: the server measures each round trip, then `threshold` |
 
 ## Rules
 
