@@ -40,6 +40,22 @@ enum class HitRule : std::uint8_t {
                  // screen as the server can rebuild it: then as kPresent.
 };
 
+[[nodiscard]] constexpr const char* name(HitRule rule) {
+    switch (rule) {
+        case HitRule::kPresent:
+            return "present";
+        case HitRule::kRewind:
+            return "rewind";
+        case HitRule::kClaim:
+            return "claim";
+        case HitRule::kThreshold:
+            return "threshold";
+        case HitRule::kPerShot:
+            return "per_shot";
+    }
+    return "?";
+}
+
 // How the server checks a hit claimed by the shooter's screen (HitRule::kClaim).
 struct ClaimRule {
     // The oldest screen honoured: 48 ticks, 800 ms, Hunt: Showdown's first

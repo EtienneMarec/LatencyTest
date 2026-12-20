@@ -64,14 +64,6 @@ double tick_ms(double ticks) {
     return ticks * 1000.0 / sim::kTicksPerSecond;
 }
 
-const char* rule_name(methods::HitRule rule) {
-    return rule == methods::HitRule::kRewind      ? "rewind"
-           : rule == methods::HitRule::kClaim     ? "claim"
-           : rule == methods::HitRule::kThreshold ? "threshold"
-           : rule == methods::HitRule::kPerShot   ? "per_shot"
-                                                  : "present";
-}
-
 // Median and maximum, in ms, of a list of ticks; 0 if empty.
 std::array<double, 2> median_and_max_ms(std::vector<int> ticks) {
     if (ticks.empty()) {
@@ -159,7 +151,7 @@ void play(const cli::Options& options, Columns columns) {
             const bool rewind = rule == methods::HitRule::kRewind ||
                                 rule == methods::HitRule::kThreshold ||
                                 rule == methods::HitRule::kPerShot;
-            std::printf(",%s,%s,%d,%.0f,%.0f,%d", rule_name(settings.hit_rule),
+            std::printf(",%s,%s,%d,%.0f,%.0f,%d", methods::name(settings.hit_rule),
                         rewind ? std::to_string(static_cast<int>(
                                      tick_ms(settings.rewind_limit_ticks))).c_str()
                                : "",
