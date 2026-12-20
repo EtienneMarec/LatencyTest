@@ -34,6 +34,9 @@ struct Claim {
 struct InputMessage {
     std::uint32_t tick = 0;  // Of inputs[0]. Client ticks start at 1.
     std::uint8_t count = 1;  // 1 to kInputHistory, and never more than tick.
+    // The tick of the newest state the client has received, 0 before any.
+    // The server measures the client's round trip from it.
+    std::uint32_t server_tick = 0;
     // Newest first: inputs[i] was held at tick - i. Unused slots stay empty.
     std::array<sim::PlayerInput, kInputHistory> inputs{};
     // For each input, the server tick of the opponent on the screen it was

@@ -16,7 +16,7 @@ enum Kind : std::uint8_t {
 
 // Changed whenever a message's layout changes, so that two different builds
 // refuse to play together.
-constexpr std::uint8_t kProtocolVersion = 4;
+constexpr std::uint8_t kProtocolVersion = 5;
 
 constexpr std::uint8_t kAllButtons = sim::kUp | sim::kDown | sim::kLeft | sim::kRight | sim::kFire;
 
@@ -40,14 +40,15 @@ std::optional<sim::PlayerInput> read_input(util::ByteReader& in) {
     return input;
 }
 
-// Layout: kind, u32 tick, u8 count, then count inputs, newest first, each
-// followed by its u32 view tick, and, if it fires, a u8 claim (1: hit) and
-// for a hit the i32 x and y of the target. 13 to 134 bytes.
+// Layout: kind, u32 tick, u8 count, u32 server tick, then count inputs, newest
+// first, each followed by its u32 view tick, and, if it fires, a u8 claim
+// (1: hit) and for a hit the i32 x and y of the target. 17 to 138 bytes.
 std::vector<std::uint8_t> encode(const InputMessage& message) {
     util::ByteWriter out;
     out.u8(kInput);
     out.u32(message.tick);
     out.u8(message.count);
+    out.u32(message.server_tick);
     for (int i = 0; i < message.count; ++i) {
         write_input(out, message.inputs[i]);
         out.u32(message.view_ticks[i]);
@@ -119,6 +120,7 @@ std::optional<InputMessage> decode_input(std::span<const std::uint8_t> bytes) {
     if (message.count < 1 || message.count > kInputHistory || message.count > message.tick) {
         return std::nullopt;
     }
+    message.server_tick = in.u32();
     for (int i = 0; i < message.count; ++i) {
         const auto input = read_input(in);
         if (!input) {
