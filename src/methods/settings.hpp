@@ -36,6 +36,8 @@ enum class HitRule : std::uint8_t {
     kThreshold,  // As kRewind for a player whose round trip, as the server
                  // measures it, is at most rewind_threshold_ticks; as
                  // kPresent for the others.
+    kPerShot,    // As kRewind, unless the target is hidden on their own
+                 // screen as the server can rebuild it: then as kPresent.
 };
 
 // How the server checks a hit claimed by the shooter's screen (HitRule::kClaim).

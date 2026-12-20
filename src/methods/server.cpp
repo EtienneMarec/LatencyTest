@@ -105,13 +105,55 @@ sim::HitContext Server::rewind(sim::Inputs& inputs,
         const sim::State* seen = kept(view);
         // At depth 0 the past is the present.
         if (seen != nullptr && depth > 0 && depth <= rewind_limit_ticks_) {
-            context.target[player] = seen->players[1 - player].position;
+            const sim::Vec2 past = seen->players[1 - player].position;
+            if (hit_rule_ == HitRule::kPerShot && hidden_on_target_screen(player, inputs)) {
+                // The present decides. Counted if that changes the verdict,
+                // and once the shot is known to leave.
+                const sim::Player& shooter = state_.players[player];
+                const sim::Vec2 aim = sim::aim_of(shooter, inputs[player]);
+                const sim::Arena arena = state_.rules.arena;
+                cover_refused_[player] =
+                    sim::ray_hits(shooter.position, aim, past, arena) &&
+                    !sim::ray_hits(shooter.position, aim, state_.players[1 - player].position, arena);
+                continue;
+            }
+            context.target[player] = past;
         }
     }
     if (any_stale) {
         drop_stale(inputs, stale, context);
     }
     return context;
+}
+
+bool Server::hidden_on_target_screen(int shooter, const sim::Inputs& inputs) const {
+    const int target = 1 - shooter;
+    const Queue& queue = queues_[target];
+    // The target's own circle is predicted: on their screen it is where the
+    // state lands once this tick and the inputs received from them but not
+    // played yet are played, in order, up to the first missing one. The
+    // shooter's input is held, and no one fires: only the places matter.
+    sim::Inputs held = inputs;
+    for (sim::PlayerInput& input : held) {
+        input.buttons &= static_cast<std::uint8_t>(~sim::kFire);
+    }
+    sim::State ahead = sim::step(state_, held);
+    std::uint32_t view = queue.played_view;
+    if (queue.next) {
+        for (auto found = queue.waiting.find(*queue.next); found != queue.waiting.end();
+             found = queue.waiting.find(found->first + 1)) {
+            held[target] = found->second.input;
+            held[target].buttons &= static_cast<std::uint8_t>(~sim::kFire);
+            view = found->second.view_tick;
+            ahead = sim::step(ahead, held);
+        }
+    }
+    // The shooter is shown in the past: where the server had them at the
+    // view tick of the newest of those inputs, if kept and of this round.
+    const sim::State* seen = view >= round_start_ ? kept(view) : nullptr;
+    const sim::Vec2 from =
+        seen != nullptr ? seen->players[shooter].position : state_.players[shooter].position;
+    return sim::hidden(from, ahead.players[target].position, state_.rules.arena);
 }
 
 void Server::drop_stale(sim::Inputs& inputs, const std::array<bool, sim::kPlayerCount>& stale,
@@ -226,8 +268,9 @@ protocol::StateMessage Server::tick() {
         }
         sim::HitContext context;
         traded_ = {};
+        cover_refused_ = {};
         if (state_.rules.weapon == sim::Weapon::kHitscan) {
-            if (hit_rule_ == HitRule::kRewind) {
+            if (hit_rule_ == HitRule::kRewind || hit_rule_ == HitRule::kPerShot) {
                 context = rewind(inputs);
             } else if (hit_rule_ == HitRule::kThreshold) {
                 // Decided per player from their round trip, not per shot
@@ -253,6 +296,9 @@ protocol::StateMessage Server::tick() {
             }
         }
         for (int player = 0; player < sim::kPlayerCount; ++player) {
+            if (state_.shots[player].fired && cover_refused_[player]) {
+                ++queues_[player].metrics.shots_cover_refused;
+            }
             if (state_.shots[player].fired && context.target[player]) {
                 rewound_[player] = static_cast<int>(before.tick - queues_[player].played_view);
             }

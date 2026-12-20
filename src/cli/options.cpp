@@ -89,10 +89,12 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
                 }
             }
         } else if (name == "--hit-rule") {
-            ok = text == "present" || text == "rewind" || text == "claim" || text == "threshold";
+            ok = text == "present" || text == "rewind" || text == "claim" || text == "threshold" ||
+                 text == "per_shot";
             options.settings.hit_rule = text == "rewind"      ? methods::HitRule::kRewind
                                         : text == "claim"     ? methods::HitRule::kClaim
                                         : text == "threshold" ? methods::HitRule::kThreshold
+                                        : text == "per_shot"  ? methods::HitRule::kPerShot
                                                               : methods::HitRule::kPresent;
         } else if (name == "--claim-tolerance") {
             ok = parse(text, 960, options.settings.claim.tolerance_px);

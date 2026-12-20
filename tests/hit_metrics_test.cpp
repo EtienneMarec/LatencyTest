@@ -394,3 +394,53 @@ TEST_CASE("under threshold, the 30 ms player is compensated and the 200 ms playe
         CHECK(rewound[1] == 0);
     }
 }
+
+TEST_CASE("per_shot refuses the rewound hits on a target already behind cover") {
+    // Step 10: with a 1,000 ms rewind, every hit on the crossing runner lands
+    // behind cover on their own screen. per_shot sends those shots back to
+    // the present, where the runner has gone: the hits behind cover go, and
+    // the 200 ms holder's seen hits are refused again.
+    for (const sim::Arena arena : kDuelArenas) {
+        CAPTURE(static_cast<int>(arena));
+        std::array<std::array<int, 2>, 2> cover{};    // [rule][ping]: hits taken behind cover.
+        std::array<std::array<int, 2>, 2> refused{};  // [rule][ping]: seen hits refused.
+        std::array<std::array<int, 2>, 2> seen{};
+        std::array<int, 2> cover_refused{};           // [ping], under per_shot.
+        for (const int rule : {0, 1}) {
+            for (const bool swapped : {false, true}) {
+                methods::Settings settings = duel(methods::Method::kPrediction, arena);
+                settings.buffer_ticks = 2;
+                settings.interpolation_ticks = 3;
+                settings.hit_rule = rule == 0 ? methods::HitRule::kRewind : methods::HitRule::kPerShot;
+                settings.rewind_limit_ticks = 60;
+                const methods::PlayerConditions conditions =
+                    swapped ? methods::PlayerConditions{round_trip(200), round_trip(30)}
+                            : methods::PlayerConditions{round_trip(30), round_trip(200)};
+                methods::Session game(conditions, 1, settings);
+                play_duel(game, 1);
+                for (int player = 0; player < sim::kPlayerCount; ++player) {
+                    const int ping = (player == 1) != swapped ? 1 : 0;
+                    const methods::PlayerMetrics& metrics = game.metrics(player);
+                    cover[rule][ping] += metrics.hits_behind_cover;
+                    refused[rule][ping] += metrics.seen_refused;
+                    seen[rule][ping] += metrics.shots_seen_hit;
+                    if (rule == 1) {
+                        cover_refused[ping] += game.server_metrics(player).shots_cover_refused;
+                    }
+                }
+            }
+        }
+        MESSAGE("hits taken behind cover at 30 / 200 ms: rewind ", cover[0][0], " / ", cover[0][1],
+                ", per_shot ", cover[1][0], " / ", cover[1][1], "; seen hits refused: rewind ",
+                refused[0][0], "/", seen[0][0], " / ", refused[0][1], "/", seen[0][1],
+                ", per_shot ", refused[1][0], "/", seen[1][0], " / ", refused[1][1], "/",
+                seen[1][1], "; sent back to the present: ", cover_refused[0], " / ",
+                cover_refused[1]);
+        CHECK(cover[1][0] + cover[1][1] <= cover[0][0] + cover[0][1]);
+        if (arena == sim::Arena::kCrossing) {
+            CHECK(cover[0][0] + cover[0][1] > 0);
+            CHECK(cover[1][0] + cover[1][1] < cover[0][0] + cover[0][1]);
+            CHECK(cover_refused[1] > 0);
+        }
+    }
+}

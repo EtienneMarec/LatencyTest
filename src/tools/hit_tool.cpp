@@ -53,6 +53,7 @@ const char* rule_name(methods::HitRule rule) {
     return rule == methods::HitRule::kRewind      ? "rewind"
            : rule == methods::HitRule::kClaim     ? "claim"
            : rule == methods::HitRule::kThreshold ? "threshold"
+           : rule == methods::HitRule::kPerShot   ? "per_shot"
                                                   : "present";
 }
 

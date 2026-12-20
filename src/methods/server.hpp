@@ -31,6 +31,9 @@ struct ServerMetrics {
     // Every round trip measured for this player, in ticks (see
     // Server::round_trip).
     std::vector<int> round_trips;
+    // Under per_shot: shots that rewind would have given, and the present
+    // refused, because the target was hidden on their own screen.
+    int shots_cover_refused = 0;
 };
 
 // Why the server refused a claimed hit.
@@ -55,7 +58,9 @@ enum ClaimRefusal : int {
 // Under HitRule::kClaim the shooter's screen says hit or miss, and the server
 // checks a hit against those states. Under HitRule::kThreshold a player's
 // shots are judged as under rewind while their measured round trip is at most
-// the threshold, and in the present otherwise.
+// the threshold, and in the present otherwise. Under HitRule::kPerShot a shot
+// is judged as under rewind unless its target was already behind cover on
+// their own screen, as the server can rebuild it; then in the present.
 class Server {
 public:
     explicit Server(int buffer_ticks, sim::Rules rules = {},
@@ -138,6 +143,9 @@ private:
     // players marked are compensated; the others shoot in the present.
     sim::HitContext rewind(sim::Inputs& inputs,
                            std::array<bool, sim::kPlayerCount> compensated = {true, true});
+    // Under per_shot: whether the shooter's opponent is hidden from the
+    // shooter on the opponent's own screen, as far as the server can tell.
+    [[nodiscard]] bool hidden_on_target_screen(int shooter, const sim::Inputs& inputs) const;
     // Under claim: the same, from the claims; a dead shooter's claimed hit
     // that is given is marked in traded_.
     sim::HitContext claims(sim::Inputs& inputs);
@@ -156,6 +164,9 @@ private:
     ClaimRule claim_;
     int rewind_threshold_ticks_;
     std::array<bool, sim::kPlayerCount> traded_{};
+    // Under per_shot, in this tick: shots sent back to the present that a
+    // rewind would have made hit, and the present does not.
+    std::array<bool, sim::kPlayerCount> cover_refused_{};
     sim::State state_;
     std::array<sim::State, kKeptStates> history_{};  // By tick modulo kKeptStates.
     std::uint32_t round_start_ = 0;  // Tick of the first state of this round.

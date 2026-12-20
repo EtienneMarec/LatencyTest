@@ -218,3 +218,65 @@ TEST_CASE("threshold compensates no one before the first measure") {
     CHECK_FALSE(echoes.server.rewound(0).has_value());
     CHECK_FALSE(echoes.server.rewound(1).has_value());
 }
+
+namespace {
+
+// In kPeek, round 0: player 0 peeks from (480, 180), behind the wall, and
+// player 1 holds at (860, 400). The server keeps 20 ticks of inputs, so it
+// has the peeker's next 20 inputs when it plays one. Player 0 walks down for
+// 30 ticks (to y = 300, out in the open), then up, or on down. Player 1
+// fires, as client tick 42, at the peeker as their screen showed them at the
+// turn (server tick 50), 11 ticks before the tick it is played from: the
+// peeker has walked 44 px since.
+struct Peek {
+    static constexpr int kBuffer = 20;
+    methods::Server server;
+    std::uint32_t tick = 0;  // Client tick sent; played at server tick + kBuffer.
+
+    explicit Peek(methods::HitRule rule)
+        : server(kBuffer, {.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kPeek}, rule,
+                 12) {}
+
+    // Plays until the holder's shot has been played; returns the holder's
+    // score.
+    int play(bool back_up) {
+        constexpr sim::PlayerInput kWalkDown{.buttons = sim::kDown};
+        constexpr sim::PlayerInput kAimAtTurn{.buttons = sim::kFire, .aim_x = -127, .aim_y = -33};
+        constexpr std::uint32_t kShot = 42;
+        while (tick < kShot + kBuffer) {
+            ++tick;
+            protocol::InputMessage peeker{.tick = tick, .count = 1};
+            peeker.inputs[0] = tick <= 30 ? kWalkDown : back_up ? kWalkUp : kWalkDown;
+            protocol::InputMessage holder{.tick = tick, .count = 1};
+            if (tick == kShot) {
+                holder.inputs[0] = kAimAtTurn;
+                holder.view_ticks[0] = 30 + kBuffer;
+            }
+            server.receive(0, peeker);
+            server.receive(1, holder);
+            static_cast<void>(server.tick());
+        }
+        return server.state().players[1].score;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("per_shot rewinds a shot at a target out in the open on their own screen") {
+    CHECK(Peek(methods::HitRule::kPresent).play(false) == 0);
+    CHECK(Peek(methods::HitRule::kRewind).play(false) == 1);
+    Peek per_shot(methods::HitRule::kPerShot);
+    CHECK(per_shot.play(false) == 1);
+    CHECK(per_shot.server.metrics(1).shots_cover_refused == 0);
+}
+
+TEST_CASE("per_shot judges in the present a target already back behind cover on their screen") {
+    // The peeker turned back up: the server has played 11 steps up, and holds
+    // 20 more, which take them back behind the wall on their own screen.
+    CHECK(Peek(methods::HitRule::kPresent).play(true) == 0);
+    CHECK(Peek(methods::HitRule::kRewind).play(true) == 1);
+    Peek per_shot(methods::HitRule::kPerShot);
+    CHECK(per_shot.play(true) == 0);
+    CHECK(per_shot.server.metrics(1).shots_cover_refused == 1);
+    CHECK_FALSE(per_shot.server.rewound(1).has_value());
+}
