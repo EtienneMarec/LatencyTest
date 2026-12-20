@@ -25,6 +25,15 @@ defaults to today's behaviour, so that these stay identical.
 
 ## Step 13: the peeker's advantage in milliseconds
 
+**Refinements** (see the journal, step 13):
+- A sight event is `{round; tick}`; the role follows from the round, and the
+  real game's sights are one list in `Session::true_sights()`.
+- No rounding term: on a perfect network prediction's advantage is exactly
+  `buffer + interpolation` ticks.
+- `--peek` writes one row per pair (the peeker's round trip first) instead of
+  one per player and role; it adds rollback at 30/200 without time sync,
+  which explains rollback's ±33 ms, and each method on a perfect network.
+
 **Question.** Riot counts the peeker's advantage as the time the peeker has to
 react before the holder can see them (71 to 141 ms in VALORANT). Ubisoft says
 it depends on the victim's connection. Step 9 only counted rounds won, and the
@@ -74,6 +83,8 @@ never below 0.
   - the counts of "holder never saw" plus rounds with both events equal the
     rounds of `peek`.
 
+Done on 2026-12-20.
+
 ### Task 2: the sweep
 
 - `latency_hit_tool --peek`: in `peek`, 5% loss, seeds 1 to 8, both seat
@@ -90,6 +101,8 @@ never below 0.
   `docs/media/step13-peek.png`: the advantage (median, with the 90th
   percentile) against the sum of the two pings, one line per method.
   `scripts/peek_table.py` prints the tables.
+
+Done on 2026-12-20.
 
 ### Task 3: write-up
 

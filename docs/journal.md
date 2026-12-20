@@ -1659,3 +1659,136 @@ numbers from the step 9 and 10 entries (task 4 entry).
 
 **Not checked.** The window's whole match against the hit tool's, tick by
 tick; the sources were not read again for task 4.
+
+## 2026-12-20: step 13, task 1: the first sight of each round
+
+Plan: [step 13](superpowers/plans/2026-12-20-deepening-plan.md).
+
+**What was added.** In `peek` and `crossing`, `PlayerMetrics::sight_events`
+holds, per round, the first tick this player's screen showed a clear line
+between the two circles (`sim::clear_line`, the test the duelist bots react
+to). A screen counts only once both circles it shows come from the same
+round: at a round start it can still show the opponent where they stood in
+the round before. `Session::true_sights()` holds the same first ticks in the
+real game: the session's tick the server played it at, or with rollback the
+game tick itself. Simpler than the plan's `{round; role; own_tick;
+true_tick}`: the role follows from the round (`sim::mover`), and the real game
+is one list for both players.
+
+**Proof.** Four tests, written before the code:
+- in every method and duel arena at 30/200 ms, at most one sight per round
+  and screen, in order; none in `walls`;
+- rollback on a perfect network, input delay 0 and 2: in every round both
+  screens see the other at the tick the reference game does;
+- naive on a perfect network: both screens see the other at the same tick;
+- prediction on a perfect network: the holder sees the peeker exactly
+  `buffer + interpolation` ticks after the peeker sees the holder, in every
+  round (0, 2, 3 and 5 ticks for 0/0, 2/0, 0/3 and 2/3).
+
+**Failure.** The plan expected a rounding term on top of the buffer and the
+interpolation, and the first version of the prediction test asked for one
+extra tick. Every round measured none (0 instead of 1, 5 instead of 6): on a
+perfect network a packet arrives on the tick it is sent, so nothing but the
+buffer and the interpolation delays the holder's screen. The test now asks
+for `buffer + interpolation`.
+
+The CSVs of steps 7 to 11 are unchanged; all four builds pass their tests.
+
+## 2026-12-20: step 13, task 2: the peeker's advantage in milliseconds
+
+Plan: [step 13](superpowers/plans/2026-12-20-deepening-plan.md).
+
+**What was added.** `latency_hit_tool --peek` plays `peek` and writes one row
+per method, settings and pair of round trips (the peeker's first), pooling
+seeds 1 to 8 and both seat orders: the advantage (the holder's first sight
+minus the peeker's) at its 10th, 50th and 90th percentiles; its two halves,
+the lead (how far the peeker's screen is ahead of the real game) and the lag
+(how far the holder's is behind it); the rounds where a screen never saw the
+other; the rounds the peeker won. Into
+[`data/step13-peek.csv`](data/step13-peek.csv); `scripts/measure.py` draws
+[`media/step13-peek.png`](media/step13-peek.png) from it and
+`scripts/peek_table.py` prints the tables. Rows per pair rather than per
+player: the pair's order says who peeks.
+
+**Default settings, 5% loss, 10 ms jitter** (median advantage in ms, peeker
+first):
+
+| Method | 0/0 | 30/30 | 100/100 | 150/150 | 200/200 | 30/200 | 200/30 |
+|---|---|---|---|---|---|---|---|
+| naive | 0 | 0 | 0 | 0 | 0 | 83 | -83 |
+| prediction | 100 | 116 | 200 | 250 | 300 | 216 | 216 |
+| rollback | 0 | 0 | 0 | 0 | 0 | -33 | 33 |
+
+On a perfect network: naive 0, prediction 83 (lead 33, lag 50), rollback 0.
+No screen ever missed the other in a round (0 rounds in every row).
+
+**The prediction written before measuring holds within one tick.** Prediction:
+the peeker's one way + the buffer (33 ms) + the holder's one way + the
+interpolation (50 ms). At 150/150: 75 + 33 + 75 + 50 = 233 ms, measured 250;
+at 30/30: 113, measured 116; at 200/200: 283, measured 300. The lead is the
+peeker's one way plus the buffer (116 ms at 150/150), the lag the holder's one
+way plus the interpolation (133 ms). Each tick of buffer or interpolation adds
+16.7 ms at 0/0 and 150/150 (median of every round); at 30/30 too, except
+that interpolation 3 adds nothing to 2 with a buffer of 1 (100 ms both) or 2
+(116 ms both): the 10 ms jitter and 15 ms one way sit near a tick boundary.
+
+**Both pings count the same.** Prediction at 30/200 and at 200/30: 216 ms
+both ways. Naive is different: nothing is predicted, both screens show the
+server late, and the advantage is the difference of the two lags (+83 ms for
+a 30 ms peeker against a 200 ms holder, -83 ms the other way round).
+
+**Rollback's surprise: time sync.** With equal pings both screens see each
+other at the same tick. At 30/200 the 30 ms player is 33 ms late, whether they
+peek (-33) or hold (+33). Their packets reach the other peer in 15 ms, the
+other's reach them in 100 ms, so they are the one ahead, and time sync makes
+them wait (rollback.cpp: "wait half the difference, so that both end up
+level"); their whole screen then runs 2 ticks behind the other's. With
+`--sync off` the advantage is 0 both ways (a row of the CSV). The split into
+lead and lag counts game tick T as due at the session's tick T, which a peer
+that waited shows later: here the halves say which peer waited, not who is
+ahead of a server.
+
+**Rounds won follow the advantage, with a threshold.** The bots react 150 to
+300 ms after their screen shows the other. Prediction at 30/30: 50 ms of
+advantage (no buffer, no interpolation) gives the peeker 80% of rounds
+(215/270), 100 ms gives 95% (248/262), the defaults (116 ms) 100% (286/286).
+Rollback's ±33 ms leaves rounds near even (54% and 55%); naive's ±83 ms gives
+99% (342/344) and 0% (0/346).
+
+**Also seen.** With rollback and equal pings, the matches are the same from
+0/0 to 150/150 (138 of 277 rounds to the peeker each time): a peer guesses
+the other's keys by repeating the last ones, which is right for a player who
+keeps moving, so every screen shows the real game and the bots play alike
+(reasoning, not checked tick by tick). At 200/200 the matches differ (144 of
+276); why was not looked into: the rollback limit (8 ticks, against 4 to
+guess at 100 ms each way with 2 of input delay) is one suspect.
+
+**Proof.** The CSV is the same bytes from all four builds (eeecae435e8c8202)
+and from two runs; the CSVs of steps 7 to 11 are unchanged, and redrawing the
+older charts gives the same files.
+
+Made with:
+
+```
+latency_hit_tool --peek > docs/data/step13-peek.csv
+latency_hit_tool --peek --sync off      # the rollback rows, without time sync
+python scripts/measure.py --plots-only
+python scripts/peek_table.py
+```
+
+## 2026-12-20: step 13, the write-up
+
+Plan: [step 13](superpowers/plans/2026-12-20-deepening-plan.md). Tasks 1 and
+2 have their own entries above.
+
+**What was made.** Sight events per round and screen (task 1);
+`latency_hit_tool --peek`, [`data/step13-peek.csv`](data/step13-peek.csv),
+[`media/step13-peek.png`](media/step13-peek.png) and `scripts/peek_table.py`
+(task 2); in [the reading notes](research/hit-registration.md#what-the-measures-showed),
+Riot's claim now "agrees, measured" and Ubisoft's "differs under prediction";
+README: the step 13 row and the advantage in ms in the hit registration
+section; `CLAUDE.md`: the new command, and step13-peek.csv among the data that
+must not change.
+
+**Not checked.** `crossing` records sight events too, but no table uses them.
+Why rollback's matches differ at 200/200 (task 2 entry).
