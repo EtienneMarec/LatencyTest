@@ -44,6 +44,55 @@ At 150 ms round trip and 5% loss:
 | 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 2 of the 200 ms player's 943 on-screen hits; prediction never hits a running target (97% refused at 30/30) and gives the peeker all 1,700 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
 | 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 411 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
 | 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | 1,200 duels remade byte for byte; no rule removes both errors at 30/200 ms, each picks who pays: `present` the shooter (100% of the 200 ms player's seen hits refused on the crossing), `rewind` and `claim` the target (every hit on the runner behind cover), `threshold` and `per_shot` the 200 ms player only; `per_shot` also refuses shots whose shooter is not yet in sight; the trade window decides whose trades count (8 for the 200 ms player at 75 ms, 170 at 300 ms, in `peek`); [table](docs/journal.md#2026-12-20-step-11-the-rules-claim-threshold-and-per_shot-compared) |
+| 12 | Write-up: the disputed hits, the window plays duels, a video, the reading notes against the measures | `latency_hit_tool --hits` lists one match's shots and hits by tick, and the window's images show each at that tick; [video](docs/media/step12-disputed.mp4); [section below](#hit-registration); [notes against the measures](docs/research/hit-registration.md#what-the-measures-showed) |
+
+## Hit registration
+
+**With instant shots, the shooter, the target and the server each see a
+different moment. Whom should the server believe?**
+
+Steps 9 to 11 built the rules real games use, read from their developers'
+notes ([reading notes](docs/research/hit-registration.md)), and played them in
+bot duels. The clearest case is a 30 ms player against a 200 ms player, in an
+arena where one player runs from wall to wall while the other holds:
+
+| Rule (prediction) | Seen hits refused: 30 / 200 ms shooter | Hits on the runner behind cover on their own screen | Rounds played |
+|---|---|---|---|
+| `present`: the server's present | 99% / 100% | 7 of 7 | 7 |
+| `rewind` 200 ms: what the shooter saw, up to 200 ms back | 0% / 100% | 8 of 8 | 8 |
+| `rewind` 1,000 ms | 0% / 0% | 411 of 411 | 411 |
+| `claim`: the shooter's screen, checked (Hunt: Showdown) | 0% / 0% | 411 of 411 | 411 |
+| `threshold`: rewind only below 140 ms of ping (Rainbow Six Siege) | 0% / 100% | 8 of 8 | 8 |
+| `per_shot`: rewind unless the target was in cover (Lee and Chang) | 33% / 100% | 8 of 8 | 8 |
+| Rollback, for reference: no server | 27% / 27% | 0 of 450 | 450 |
+
+16 matches per row (8 seeds, both seat orders), 5% loss. A round ends on a
+hit: while the holder's shots are refused, the runner keeps running, so under
+`present` the 16 matches play 7 rounds in all.
+
+**No rule removes both errors; each picks who pays.** Judged on the present,
+the shooter pays: what they see is the past, and a moving target is gone. Judged
+on what the shooter saw, the target pays: every hit on the runner lands after
+they reached cover on their own screen. The rules between them give the
+shooter's side to the low ping only. The video shows one shot under both rules:
+top `present` (Red, at 200 ms, sees a hit; refused), bottom `rewind` (Blue, at
+30 ms, is hit 216 ms after reaching cover), slowed 4 times:
+[step12-disputed.mp4](docs/media/step12-disputed.mp4).
+
+Also measured: a rewind limit in ms covers a different ping in each game, since
+the depth needed is the round trip plus what the game adds (here about 83 ms);
+a fixed trade window favors one connection or the other; with prediction, the
+player who peeks a corner wins nearly every round even at 0 ms of round trip.
+Each claim from the games and papers is set against these measures in
+[What the measures showed](docs/research/hit-registration.md#what-the-measures-showed).
+Every rule in every arena is in the
+[step 11 table](docs/journal.md#2026-12-20-step-11-the-rules-claim-threshold-and-per_shot-compared);
+`python scripts/hit_table.py` and `python scripts/rule_table.py` print the
+current tables from `docs/data`. The journal entries of steps
+[9](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present)
+and [10](docs/journal.md#2026-12-19-step-10-the-rule-rewind) tell how they were
+built; some of their numbers predate the two corrections logged right after
+them.
 
 ## Rules
 
