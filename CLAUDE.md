@@ -39,14 +39,16 @@ Target conditions: 150 ms round trip, 5% packet loss.
   journal (step 12, task 3)
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
-  step10-rewind.csv, step11-*.csv and their charts; step7-grid.csv, step10-rewind.csv and
-  step11-*.csv must not change (the step 7 timing files do change: restore them unless times
+  step10-rewind.csv, step11-*.csv, step13-peek.csv and their charts; step7-grid.csv,
+  step10-rewind.csv, step11-*.csv and step13-peek.csv must not change (the step 7 timing files do change: restore them unless times
   are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - Rules: `python scripts/rule_table.py [--pair 30,200]` prints the step 11 tables from
   step11-rules.csv and step11-trades.csv; `latency_hit_tool --hits [options]` lists one
   match's shots and hits taken
+- Peeker's advantage: `latency_hit_tool --peek > docs/data/step13-peek.csv` plays the step 13
+  duels; `python scripts/peek_table.py` prints its tables
 - UDP proof: `powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1` plays 6 matches
   between two `latency_peer` processes (about 6 minutes) and compares their hashes
 

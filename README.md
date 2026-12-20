@@ -45,6 +45,7 @@ At 150 ms round trip and 5% loss:
 | 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 411 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
 | 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | 1,200 duels remade byte for byte; no rule removes both errors at 30/200 ms, each picks who pays: `present` the shooter (100% of the 200 ms player's seen hits refused on the crossing), `rewind` and `claim` the target (every hit on the runner behind cover), `threshold` and `per_shot` the 200 ms player only; `per_shot` also refuses shots whose shooter is not yet in sight; the trade window decides whose trades count (8 for the 200 ms player at 75 ms, 170 at 300 ms, in `peek`); [table](docs/journal.md#2026-12-20-step-11-the-rules-claim-threshold-and-per_shot-compared) |
 | 12 | Write-up: the disputed hits, the window plays duels, a video, the reading notes against the measures | `latency_hit_tool --hits` lists one match's shots and hits by tick, and the window's images show each at that tick; [video](docs/media/step12-disputed.mp4); [section below](#hit-registration); [notes against the measures](docs/research/hit-registration.md#what-the-measures-showed) |
+| 13 | The peeker's advantage in ms: how much later the holder's screen shows the peeker than the peeker's screen shows the holder | 704 bot duels in `peek` (23,582 rounds), remade byte for byte by four builds; prediction: 116 ms at 30/30, 250 ms at 150/150, the peeker's one way + server buffer + the holder's one way + interpolation to within a tick, 83 ms on a perfect network; 30/200 and 200/30 both 216 ms; rollback 0 ms at equal pings, 33 ms against the low-ping peer that time sync makes wait; [chart](docs/media/step13-peek.png) |
 
 ## Hit registration
 
@@ -82,7 +83,10 @@ top `present` (Red, at 200 ms, sees a hit; refused), bottom `rewind` (Blue, at
 Also measured: a rewind limit in ms covers a different ping in each game, since
 the depth needed is the round trip plus what the game adds (here about 83 ms);
 a fixed trade window favors one connection or the other; with prediction, the
-player who peeks a corner wins nearly every round even at 0 ms of round trip.
+player who peeks a corner sees the holder 116 ms before the holder sees them
+at 30/30 ms (250 ms at 150/150, 83 ms on a perfect network: the server's
+buffer and the interpolation), and wins every round
+([chart](docs/media/step13-peek.png), `python scripts/peek_table.py`).
 Each claim from the games and papers is set against these measures in
 [What the measures showed](docs/research/hit-registration.md#what-the-measures-showed).
 Every rule in every arena is in the
