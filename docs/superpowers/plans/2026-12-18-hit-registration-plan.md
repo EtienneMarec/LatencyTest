@@ -379,11 +379,61 @@ at 100/200. See the journal entry "step 11".
   trades and hits behind cover by trade window.
 - Journal entry "step 11", README row, `CLAUDE.md` commands.
 
-## Step 12 (outline)
+## Step 12: write-up (detailed after step 11's approval)
 
-### Step 12: write-up
+Same rules for every task as in steps 9 to 11. `step7-grid.csv`,
+`step9-hits.csv`, `step10-rewind.csv`, `step11-rules.csv` and
+`step11-trades.csv` must not change.
 
-- Journal and a README section; the split-screen video of one disputed shot
-  (shooter's screen and target's screen) with `--compare`-style frames;
-  update `docs/research/hit-registration.md` with what the measures showed
-  against what the games claim.
+The message to show: at 30/200 ms, each rule picks who pays. Under `present`
+the shooter's hit is refused; under `rewind` the target is hit behind cover.
+Until the first shot the two rules judge differently, their matches are the
+same, so that first shot is one shot seen under both rules.
+
+### Task 1: list the disputed hits
+
+- `latency_hit_tool --hits` (single match only): one row per hit the real
+  game gave, as CSV: tick, shooter, target, the shooter's round trip, whether
+  the shooter's screen showed it as a hit, whether the target's whole circle
+  was behind cover on their own screen, and for how many ticks; plus one row
+  per seen hit refused (tick, shooter). The match's options as for a single
+  match.
+- Tests: on a perfect network no row is behind cover; the counts of the rows
+  equal the match's `hits_behind_cover` and `seen_refused`.
+
+### Task 2: the window plays duels
+
+- `latency_app --duel`: both players are the duelist bots of
+  `latency_hit_tool` (same seed, same match). `--from <tick>` and
+  `--ticks <n>` choose which ticks `--frames` saves.
+- Each screen is labelled with its player's round trip and the hit rule.
+- Tests: the window's match with `--duel` gives the same state hashes as the
+  hit tool's match with the same options. `latency_app --smoke` unchanged.
+
+### Task 3: one shot under two rules
+
+- Crossing at 30/200, the seed and tick from task 1: the first hit `rewind`
+  1,000 ms gives with the runner behind cover on their screen. Frames from
+  about 1 s before to 1 s after, once under `present` and once under
+  `rewind`. ffmpeg stacks them, 2×2: top `present` (shooter's screen, the
+  tracer green, the hit refused; target's screen), bottom `rewind` (the
+  target hit behind the wall), slowed 4 times.
+- Into `docs/media/step12-disputed.mp4`, with the commands in the journal.
+- Check: the video looked at; the tick of the hit on each screen matches
+  task 1's row.
+
+### Task 4: the research notes against the measures
+
+- `docs/research/hit-registration.md`: a section "What the measures showed".
+  For each claim from a game or a paper (CS2's 200 ms limit, Hunt's 800 ms
+  cap and 75 ms trade window, Siege's ping threshold, Lee and Chang's
+  per-shot rule, Riot's peeker's advantage): what was measured here, and
+  whether it agrees, differs or cannot be tested in this model. Fix what is
+  no longer true ("this is what this project's prediction method does
+  today").
+
+### Task 5: write-up
+
+- README: a short "Hit registration" section (the question, the result in
+  one table, the video, links to the journal).
+- Journal entry "step 12", `CLAUDE.md` commands.
