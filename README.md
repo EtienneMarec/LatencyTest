@@ -98,6 +98,19 @@ build/msvc/src/app/Release/latency_app.exe --compare
 build/msvc/src/app/Release/latency_app.exe --compare --left prediction --frames frames --method rollback
 ```
 
+Watch a duel of the hit registration measures: with `--duel`, both players are
+the duelist bots of `latency_hit_tool`, with instant shots, so the window plays
+the same match as `latency_hit_tool` with the same options. Each screen is
+labelled with its player's round trip and the hit rule. `--from` and `--ticks`
+choose which ticks `--frames` saves; images are named by tick, as
+`latency_hit_tool --hits` numbers its events. The window's own options come
+before the network options:
+
+```
+build/msvc/src/app/Release/latency_app.exe --duel --arena crossing --rtt 30,200 --hit-rule rewind --rewind-limit 1000
+build/msvc/src/app/Release/latency_app.exe --duel --frames frames --from 140 --ticks 20 --arena crossing --rtt 30,200 --hit-rule rewind --rewind-limit 1000
+```
+
 Record a match, play the same keys again, then check the recording tick by tick.
 A recording holds the keys pressed and the states of the same game without a
 network; replaying sends the same keys at the same times through the network:

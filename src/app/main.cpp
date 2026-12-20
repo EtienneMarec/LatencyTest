@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <memory>
 #include <optional>
+#include <charconv>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "app/online.hpp"
 #include "app/tick_clock.hpp"
 #include "app/view.hpp"
+#include "bots/duelist.hpp"
 #include "bots/random_inputs.hpp"
 #include "cli/options.hpp"
 #include "methods/session.hpp"
@@ -38,6 +41,8 @@ struct View {
     int viewer;
     const char* method;  // Shown in the title in --compare, else nullptr.
     Tracers tracers{};
+    // With --duel: the viewer's round trip and the hit rule, in the title.
+    const char* label = nullptr;
 };
 
 // Draws what this player sees, plus hollow circles where the players really are
@@ -52,7 +57,9 @@ void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys)
     begin_view(left);
     draw_state(seen, &real);
     view.tracers.draw(seen);
-    const char* title = view.method != nullptr
+    const char* title = view.label != nullptr
+                            ? TextFormat("%s's screen, %s", kPlayerNames[viewer], view.label)
+                        : view.method != nullptr
                             ? TextFormat("%s's screen, %s", kPlayerNames[viewer], view.method)
                             : TextFormat("%s's screen", kPlayerNames[viewer]);
     draw_header(title, viewer, keys, seen);
@@ -143,6 +150,9 @@ struct Arguments {
     bool compare = false;          // Blue's screen with --left and with --method.
     methods::Method left = methods::Method::kNaive;
     const char* frames = nullptr;  // Directory for one image per tick, or nullptr.
+    bool duel = false;             // Both players are duelist bots, instant shots.
+    std::uint32_t from = 1;        // The first tick --frames saves.
+    std::uint32_t ticks = kFrameTicks;  // How many ticks --frames saves.
     cli::Options network;
 };
 
@@ -153,6 +163,26 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
         if (name == "--compare") {
             result.compare = true;
             arguments = arguments.subspan(1);
+            continue;
+        }
+        if (name == "--duel") {
+            result.duel = true;
+            arguments = arguments.subspan(1);
+            continue;
+        }
+        if (name == "--from" || name == "--ticks") {
+            if (arguments.size() < 2) {
+                return std::nullopt;
+            }
+            unsigned long value = 0;
+            const std::string_view text = arguments[1];
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (error != std::errc{} || end != text.data() + text.size() || value < 1 ||
+                value > 1'000'000) {
+                return std::nullopt;
+            }
+            (name == "--from" ? result.from : result.ticks) = static_cast<std::uint32_t>(value);
+            arguments = arguments.subspan(2);
             continue;
         }
         if (name == "--left") {
@@ -195,6 +225,10 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
     if (result.frames != nullptr && (result.mode == Mode::kRecord || result.mode == Mode::kSmoke)) {
         return std::nullopt;
     }
+    // A duel is played by bots, and not with --compare (one game, both screens).
+    if (result.duel && (result.mode != Mode::kPlay || result.compare)) {
+        return std::nullopt;
+    }
     const auto network = cli::parse_options(arguments);
     if (!network) {
         return std::nullopt;
@@ -214,11 +248,15 @@ int main(int argc, char** argv) {
     if (!arguments) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
-                     "                   [--compare [--left <method>]] [--frames <directory>]\n"
+                     "                   [--compare [--left <method>]] [--duel]\n"
+                     "                   [--frames <directory> [--from <tick>] [--ticks <n>]]\n"
                      "                   [options]\n"
                      "       latency_app --udp ...  (latency_app --udp alone for help)\n"
                      "  --compare  Blue's screen with the --left method (naive), and with --method\n"
-                     "  --frames   plays %u ticks, saving one image per tick\n%s",
+                     "  --duel     both players are the duelist bots of latency_hit_tool, with\n"
+                     "             instant shots: the same match as latency_hit_tool's\n"
+                     "  --frames   saves one image per tick, from tick --from (1) for --ticks\n"
+                     "             ticks (%u), then exits\n%s",
                      kFrameTicks,
                      cli::kUsage);
         return 2;
@@ -247,6 +285,9 @@ int main(int argc, char** argv) {
     // lost in the other; rollback has one link instead of two, so its luck
     // differs.
     std::vector<std::unique_ptr<methods::Session>> games;
+    if (arguments->duel) {
+        arguments->network.settings.rules.weapon = sim::Weapon::kHitscan;  // As latency_hit_tool.
+    }
     const cli::Options& options = arguments->network;
     const auto add_game = [&](methods::Method method) {
         methods::Settings settings = options.settings;
@@ -266,6 +307,15 @@ int main(int argc, char** argv) {
         views = {View{.game = games[0].get(), .viewer = 0, .method = nullptr},
                  View{.game = games[0].get(), .viewer = 1, .method = nullptr}};
     }
+    std::array<std::string, 2> labels;
+    if (arguments->duel) {
+        for (int viewer = 0; viewer < sim::kPlayerCount; ++viewer) {
+            const auto round_trip = options.conditions[viewer].latency.count() * 2 / 1000;
+            labels[viewer] = TextFormat("%lld ms, %s", static_cast<long long>(round_trip),
+                                        methods::name(options.settings.hit_rule));
+            views[viewer].label = labels[viewer].c_str();
+        }
+    }
     const methods::Session& game = *games[0];
     const bool frames = arguments->frames != nullptr;
     const auto finished = [&] {
@@ -273,7 +323,7 @@ int main(int argc, char** argv) {
             return game.elapsed_ticks() >= kSmokeTicks;
         }
         if (frames) {
-            return game.elapsed_ticks() >= kFrameTicks;
+            return game.elapsed_ticks() >= arguments->from + arguments->ticks - 1;
         }
         return sim::match_over(game.true_state());
     };
@@ -283,6 +333,7 @@ int main(int argc, char** argv) {
     // it. Replaying presses the same keys at the same times, through the
     // network: the result differs from the recording as soon as there is delay.
     bots::RandomInputs bots(kSmokeSeed);
+    bots::Duelist duelists(options.seed);  // Drawn from the match seed, as in latency_hit_tool.
     recording.rules = options.settings.rules;
     sim::State without_network = sim::initial_state(options.settings.rules);
     const auto pressed_keys = [&]() -> sim::Inputs {
@@ -290,6 +341,9 @@ int main(int argc, char** argv) {
             return game.elapsed_ticks() < recording.inputs.size()
                        ? recording.inputs[game.elapsed_ticks()]
                        : sim::Inputs{};
+        }
+        if (arguments->duel) {
+            return duelists.next({&game.screen(0), &game.screen(1)});
         }
         if (mode == Mode::kSmoke || frames) {
             return bots.next();
@@ -338,9 +392,12 @@ int main(int argc, char** argv) {
         const bool last = fixed_steps && finished();
         BeginDrawing();
         draw(views, options, finished(), pressed);
+        // Named by tick, as latency_hit_tool --hits numbers its events.
         if (frames && frame < game.elapsed_ticks()) {
             frame = game.elapsed_ticks();
-            ok = ok && save_frame(TextFormat("%s/frame_%05u.png", arguments->frames, frame));
+            if (frame >= arguments->from) {
+                ok = ok && save_frame(TextFormat("%s/frame_%05u.png", arguments->frames, frame));
+            }
         }
         if (mode == Mode::kSmoke && last) {
             ok = save_frame(arguments->path);
