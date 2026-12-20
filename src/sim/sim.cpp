@@ -274,6 +274,51 @@ bool clear_line(Vec2 a, Vec2 b, Arena arena) {
     return true;
 }
 
+namespace {
+
+// The largest s with s * s <= value, for 0 <= value < 2^30.
+std::int64_t integer_sqrt(std::int64_t value) {
+    std::int64_t low = 0;
+    std::int64_t high = std::int64_t{1} << 15;
+    while (high - low > 1) {
+        const std::int64_t middle = (low + high) / 2;
+        (middle * middle <= value ? low : high) = middle;
+    }
+    return low;
+}
+
+// kPlayerRadius * part / sqrt(length2), rounded to the nearest whole unit,
+// halves away from zero, for |part|^2 <= length2. With v that exact value,
+// round(|v|) is the largest n with n - 1/2 <= |v|, that is (2n - 1)^2 <=
+// 4 part^2 R^2 / length2; an integer compared with a quotient can be compared
+// with its floor. Bounds: part^2 < 2^36 and R^2 = 2^24, so 4 part^2 R^2 < 2^62;
+// the quotient is at most 4 R^2 = 2^26.
+std::int32_t across(std::int64_t part, std::int64_t length2) {
+    const std::int64_t radius2 = std::int64_t{kPlayerRadius} * kPlayerRadius;
+    const std::int64_t quotient = 4 * part * part * radius2 / length2;
+    const auto rounded = static_cast<std::int32_t>((integer_sqrt(quotient) + 1) / 2);
+    return part < 0 ? -rounded : rounded;
+}
+
+}  // namespace
+
+bool hidden(Vec2 from, Vec2 circle, Arena arena) {
+    if (clear_line(from, circle, arena)) {
+        return false;
+    }
+    const std::int64_t dx = circle.x - from.x;
+    const std::int64_t dy = circle.y - from.y;
+    const std::int64_t length2 = dx * dx + dy * dy;
+    if (length2 == 0) {
+        return false;
+    }
+    // Across the line, one radius each way: (-dy, dx) / length * radius.
+    const std::int32_t side_x = across(-dy, length2);
+    const std::int32_t side_y = across(dx, length2);
+    return !clear_line(from, {circle.x + side_x, circle.y + side_y}, arena) &&
+           !clear_line(from, {circle.x - side_x, circle.y - side_y}, arena);
+}
+
 bool ray_hits(Vec2 from, Vec2 aim, Vec2 target, Arena arena) {
     // Bounds, so that nothing overflows 64 bits: positions are within the
     // arena, below 2^18 units on each axis, so |d| < 2^18 per axis; the aim is

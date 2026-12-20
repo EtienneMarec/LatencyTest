@@ -535,3 +535,52 @@ TEST_CASE("slow bullets have no round start freeze") {
     CHECK(moved.players[0].position != start.players[0].position);
     CHECK(bullets_in_flight(moved, 0) == 1);
 }
+
+namespace {
+
+// The cover test as the measures first wrote it, in floating point.
+bool hidden_in_doubles(sim::Vec2 from, sim::Vec2 circle, sim::Arena arena) {
+    if (sim::clear_line(from, circle, arena)) {
+        return false;
+    }
+    const double dx = static_cast<double>(circle.x) - from.x;
+    const double dy = static_cast<double>(circle.y) - from.y;
+    const double length = std::sqrt(dx * dx + dy * dy);
+    if (length == 0.0) {
+        return false;
+    }
+    const auto side_x = static_cast<std::int32_t>(std::lround(-dy / length * sim::kPlayerRadius));
+    const auto side_y = static_cast<std::int32_t>(std::lround(dx / length * sim::kPlayerRadius));
+    return !sim::clear_line(from, {circle.x + side_x, circle.y + side_y}, arena) &&
+           !sim::clear_line(from, {circle.x - side_x, circle.y - side_y}, arena);
+}
+
+}  // namespace
+
+TEST_CASE("a circle is hidden when its centre and both sides are, in integers") {
+    // In kPeek, the holder's spawn sees the mover's spawn not at all, and a
+    // circle whose edge pokes out past the wall's end is not hidden.
+    const sim::Vec2 holder{860 * sim::kUnitsPerPixel, 400 * sim::kUnitsPerPixel};
+    CHECK(sim::hidden(holder, {480 * sim::kUnitsPerPixel, 180 * sim::kUnitsPerPixel},
+                      sim::Arena::kPeek));
+    CHECK_FALSE(sim::hidden(holder, {480 * sim::kUnitsPerPixel, 300 * sim::kUnitsPerPixel},
+                            sim::Arena::kPeek));
+    CHECK_FALSE(sim::hidden(holder, holder, sim::Arena::kPeek));
+    // The same answers as the floating point version, on a grid of 3 px steps
+    // with odd offsets, from several places, in every arena with walls.
+    int compared = 0;
+    int hidden_count = 0;
+    for (const sim::Arena arena : {sim::Arena::kWalls, sim::Arena::kPeek, sim::Arena::kCrossing}) {
+        for (const sim::Vec2 from : {holder, sim::Vec2{100'001, 70'003}, sim::Vec2{200'017, 30'011}}) {
+            for (std::int32_t x = 17; x < 960 * sim::kUnitsPerPixel; x += 3 * 256 + 1) {
+                for (std::int32_t y = 29; y < 540 * sim::kUnitsPerPixel; y += 3 * 256 + 3) {
+                    const bool integer = sim::hidden(from, {x, y}, arena);
+                    CHECK(integer == hidden_in_doubles(from, {x, y}, arena));
+                    ++compared;
+                    hidden_count += integer ? 1 : 0;
+                }
+            }
+        }
+    }
+    MESSAGE(compared, " circles compared, ", hidden_count, " hidden");
+}

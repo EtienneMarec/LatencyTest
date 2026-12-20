@@ -184,6 +184,12 @@ struct Rect {
 // Whether the segment from a to b is clear of walls (touching one blocks it).
 [[nodiscard]] bool clear_line(Vec2 a, Vec2 b, Arena arena);
 
+// Whether a whole player circle at `circle` is hidden from `from` by walls:
+// the line to its centre is blocked, and so are the lines to its two sides
+// across that line, one radius away (rounded to the nearest unit). A corner
+// can still cut between the three lines.
+[[nodiscard]] bool hidden(Vec2 from, Vec2 circle, Arena arena);
+
 // Whether an instant shot from `from` along `aim` hits a player at `target`:
 // the ray passes within kPlayerRadius of the target, and no wall blocks the
 // segment from the shooter to the point of the ray closest to the target.

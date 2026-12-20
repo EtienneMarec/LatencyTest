@@ -31,26 +31,6 @@ std::unique_ptr<RollbackPeer> make_peer(int player, const Settings& settings) {
     return std::make_unique<RollbackPeer>(player, settings);
 }
 
-// The whole circle hidden from `from` by a wall: its centre and its two sides
-// across the line of sight. Up to a corner cutting between the three.
-bool hidden(sim::Vec2 from, sim::Vec2 circle, sim::Arena arena) {
-    if (sim::clear_line(from, circle, arena)) {
-        return false;
-    }
-    const double dx = static_cast<double>(circle.x) - from.x;
-    const double dy = static_cast<double>(circle.y) - from.y;
-    const double length = std::sqrt(dx * dx + dy * dy);
-    if (length == 0.0) {
-        return false;
-    }
-    // Across the line, one radius each way. Rounded to whole units: for
-    // measuring only.
-    const auto side_x = static_cast<std::int32_t>(std::lround(-dy / length * sim::kPlayerRadius));
-    const auto side_y = static_cast<std::int32_t>(std::lround(dx / length * sim::kPlayerRadius));
-    return !sim::clear_line(from, {circle.x + side_x, circle.y + side_y}, arena) &&
-           !sim::clear_line(from, {circle.x - side_x, circle.y - side_y}, arena);
-}
-
 double distance_in_pixels(sim::Vec2 a, sim::Vec2 b) {
     const double dx = static_cast<double>(a.x) - static_cast<double>(b.x);
     const double dy = static_cast<double>(a.y) - static_cast<double>(b.y);
@@ -339,7 +319,7 @@ void Session::measure_screen(int viewer) {
     }
 
     // Whether this player is hidden from the opponent, as this screen shows.
-    const bool hidden_before = hidden(before.players[opponent].position,
+    const bool hidden_before = sim::hidden(before.players[opponent].position,
                                       before.players[viewer].position, before.rules.arena);
     if (now.times_hit > player.last_times_hit) {
         metrics.hits_taken += now.times_hit - player.last_times_hit;
@@ -378,7 +358,7 @@ void Session::measure_screen(int viewer) {
 
     player.last_screen = now;
     player.last_times_hit = now.times_hit;
-    player.hidden_ticks = hidden(after.players[opponent].position, after.players[viewer].position,
+    player.hidden_ticks = sim::hidden(after.players[opponent].position, after.players[viewer].position,
                                  after.rules.arena)
                               ? player.hidden_ticks + 1
                               : 0;
