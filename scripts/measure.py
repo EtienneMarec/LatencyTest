@@ -18,6 +18,10 @@ every run) and draws docs/media/step10-rewind.png.
 Step 11: plays every method and hit rule into docs/data/step11-rules.csv, and
 claim by trade window into docs/data/step11-trades.csv (the same bytes every
 run); scripts/rule_table.py prints the tables from them.
+
+Step 13: measures the peeker's advantage in `peek` into
+docs/data/step13-peek.csv (the same bytes every run) and draws
+docs/media/step13-peek.png; scripts/peek_table.py prints the tables.
 """
 
 import argparse
@@ -40,6 +44,7 @@ ROLLBACK_COST = DATA / "step7-rollback-cost.csv"
 REWIND = DATA / "step10-rewind.csv"
 RULES = DATA / "step11-rules.csv"
 TRADES = DATA / "step11-trades.csv"
+PEEK = DATA / "step13-peek.csv"
 
 METHODS = ["naive", "prediction", "rollback"]
 LABELS = {"naive": "Naive", "prediction": "Prediction", "rollback": "Rollback"}
@@ -71,6 +76,7 @@ def measure():
     run([TOOLS / "latency_hit_tool.exe", "--sweep"], REWIND)
     run([TOOLS / "latency_hit_tool.exe", "--rules"], RULES)
     run([TOOLS / "latency_hit_tool.exe", "--trades"], TRADES)
+    run([TOOLS / "latency_hit_tool.exe", "--peek"], PEEK)
 
 
 def read(path):
@@ -209,6 +215,7 @@ def plot():
     print(f"wrote {path.relative_to(ROOT)}")
 
     plot_rewind(plt)
+    plot_peek(plt)
 
 
 REWIND_LIMITS = [0, 50, 100, 150, 200, 300, 500, 800, 1000]
@@ -297,6 +304,95 @@ def plot_rewind(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.05, 1, 0.94), h_pad=2.2)
     path = MEDIA / "step10-rewind.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+def style(ax):
+    ax.grid(axis="y", color=GRID_LINE, linewidth=1)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(GRID_LINE)
+    ax.tick_params(colors=TEXT_SECONDARY, labelsize=8.5)
+
+
+PEEK_DEFAULTS = {"buffer": "2", "interp": "3", "delay": "2", "sync": "on"}
+
+
+def plot_peek(plt):
+    rows = [row for row in read(PEEK) if row["loss_percent"] == "5"]
+    default = [row for row in rows
+               if all(row[key] in ("", value) for key, value in PEEK_DEFAULTS.items())]
+    figure, (left, right) = plt.subplots(1, 2, figsize=(13, 5.2),
+                                         gridspec_kw={"width_ratios": [1.5, 1]})
+
+    # Left: the advantage against the sum of both round trips, equal pairs as
+    # lines, the unequal pair as two markers (who peeks matters).
+    for method in METHODS:
+        ours = [row for row in default if row["method"] == method]
+        equal = sorted((row for row in ours if row["peeker_rtt_ms"] == row["holder_rtt_ms"]),
+                       key=lambda row: int(row["peeker_rtt_ms"]))
+        xs = [2 * int(row["peeker_rtt_ms"]) for row in equal]
+        median = [int(row["advantage_median_ms"]) for row in equal]
+        low = [int(row["advantage_p10_ms"]) for row in equal]
+        high = [int(row["advantage_p90_ms"]) for row in equal]
+        color = COLORS[method]
+        left.fill_between(xs, low, high, color=color, alpha=0.15, linewidth=0)
+        # Naive and rollback are both at 0: naive dashed, on top.
+        naive = method == "naive"
+        left.plot(xs, median, color=color, linewidth=2, marker="o", markersize=4.5,
+                  markeredgecolor="white", markeredgewidth=1.2, label=LABELS[method],
+                  linestyle=(0, (5, 3)) if naive else "solid", zorder=4 if naive else 3)
+        for row in ours:
+            if row["peeker_rtt_ms"] == row["holder_rtt_ms"]:
+                continue
+            low_peeker = int(row["peeker_rtt_ms"]) < int(row["holder_rtt_ms"])
+            left.plot([int(row["peeker_rtt_ms"]) + int(row["holder_rtt_ms"])],
+                      [int(row["advantage_median_ms"])], color=color,
+                      marker="^" if low_peeker else "v", markersize=8, linestyle="none",
+                      markeredgecolor="white", markeredgewidth=1.0, zorder=4)
+    left.axhline(0, color=TEXT_SECONDARY, linewidth=1)
+    left.set_xlabel("peeker's round trip + holder's round trip (ms)", fontsize=9,
+                    color=TEXT_SECONDARY)
+    left.set_ylabel("holder sees the peeker this much later (ms)", fontsize=10, color=TEXT)
+    left.set_title("By round trip, default settings", fontsize=10, color=TEXT)
+    handles, labels = left.get_legend_handles_labels()
+    handles += [plt.Line2D([], [], color=TEXT_SECONDARY, marker=marker, linestyle="none",
+                           markersize=7) for marker in ("^", "v")]
+    labels += ["30 ms peeker, 200 ms holder", "200 ms peeker, 30 ms holder"]
+    left.legend(handles, labels, frameon=False, fontsize=8.5, loc="upper left")
+    style(left)
+
+    # Right: prediction at the target conditions, by buffer and interpolation.
+    shades = {"0": "#fbc7a6", "1": "#f69a63", "2": COLORS["prediction"]}
+    for buffer, color in shades.items():
+        cells = sorted((row for row in rows if row["method"] == "prediction"
+                        and row["peeker_rtt_ms"] == "150" and row["holder_rtt_ms"] == "150"
+                        and row["buffer"] == buffer), key=lambda row: int(row["interp"]))
+        right.plot([int(row["interp"]) for row in cells],
+                   [int(row["advantage_median_ms"]) for row in cells], color=color, linewidth=2,
+                   marker="o", markersize=4.5, markeredgecolor="white", markeredgewidth=1.2,
+                   label=f"server buffer {buffer} tick{'s' if buffer != '1' else ''}")
+    right.set_xticks([0, 1, 2, 3])
+    right.set_xlabel("interpolation (ticks of 16.7 ms)", fontsize=9, color=TEXT_SECONDARY)
+    right.set_title("Prediction at 150 / 150 ms", fontsize=10, color=TEXT)
+    right.legend(frameon=False, fontsize=8.5, loc="upper left")
+    style(right)
+
+    figure.suptitle("The peeker's advantage: how long the peeker sees the holder before the "
+                    "holder sees them", x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("Arena peek, duelist bots, 5% loss, 10 ms jitter, seeds 1 to 8 and both seat "
+            "orders. Median per round; the band runs from the 10th to the 90th percentile. "
+            "With equal round trips, naive (dashed) and rollback are both at 0. "
+            "Defaults: prediction buffer 2 and interpolation 3, rollback input delay 2 with "
+            "time sync. Data: docs/data/step13-peek.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 200), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.07, 1, 0.94))
+    path = MEDIA / "step13-peek.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")

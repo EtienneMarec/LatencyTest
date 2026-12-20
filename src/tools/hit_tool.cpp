@@ -32,6 +32,21 @@
 // (kind "taken", player = target), with whether they were behind cover.
 // Rounds tie a shot to the hit it caused. Used to find a disputed shot.
 //
+// With --peek, measures the peeker's advantage in `peek`: in each round, the
+// tick the holder's screen first shows a clear line to the peeker, minus the
+// tick the peeker's screen first shows one to the holder. Its two halves: how
+// far the peeker's screen is ahead of the real game, and how far the holder's
+// is behind it. One row per method, settings and pair of round trips (the
+// peeker's first), pooling seeds 1 to 8 and both seat orders: naive,
+// prediction and rollback at 0/0, 30/30, 30/200, 100/100, 150/150 and 200/200
+// ms with 5% loss; prediction at 0/0, 30/30 and 150/150 with the buffer from 0
+// to 2 and the interpolation from 0 to 3; rollback at 0/0, 30/30, 30/200 and
+// 150/150 with the input delay from 0 to 3, and at 30/200 without time sync; and each
+// method on a perfect network. Rounds where a screen never showed the other
+// are counted, not measured. With rollback there is no server: the real game
+// reaches tick T at the session's tick T, which a peer that waited for time
+// sync shows later.
+//
 // The weapon is always the instant shot: slow bullets have no shot to judge.
 // The bots draw their reaction times and aim errors from the match seed.
 
@@ -127,6 +142,166 @@ void print_events(const cli::Options& options) {
     }
 }
 
+// The value at a share q of a sorted list (q = 0.5: the lower middle).
+int quantile(const std::vector<int>& sorted, double q) {
+    return sorted[static_cast<std::size_t>(q * static_cast<double>(sorted.size() - 1))];
+}
+
+// One row of --peek: the rounds of `peek` where the peeker had round trip
+// pair[0] and the holder pair[1], in matches with each seat order, seeds 1 to 8.
+void peek_row(const cli::Options& base, std::array<int, 2> pair) {
+    std::vector<int> advantages;
+    std::vector<int> leads;
+    std::vector<int> lags;
+    int matches = 0;
+    int rounds = 0;
+    int holder_never_saw = 0;
+    int peeker_never_saw = 0;
+    int peeker_won = 0;
+    const auto find = [](const std::vector<methods::PlayerMetrics::SightEvent>& events,
+                         std::uint16_t round) -> const methods::PlayerMetrics::SightEvent* {
+        const auto found = std::ranges::find(events, round, &methods::PlayerMetrics::SightEvent::round);
+        return found == events.end() ? nullptr : &*found;
+    };
+    const int seat_orders = pair[0] == pair[1] ? 1 : 2;
+    for (int order = 0; order < seat_orders; ++order) {
+        // The seat of the player with the peeker's round trip.
+        const int seat = order;
+        for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+            cli::Options cell = base;
+            cell.seed = seed;
+            cell.conditions[seat].latency = std::chrono::microseconds(pair[0] * 500);
+            cell.conditions[1 - seat].latency = std::chrono::microseconds(pair[1] * 500);
+            methods::Session game(cell.conditions, seed, duel_settings(cell));
+            play_match(game, seed);
+            ++matches;
+            const methods::PlayerMetrics& self = game.metrics(seat);
+            peeker_won += self.rounds_won[0];
+            for (std::uint16_t round = 0; round < game.true_state().round; ++round) {
+                if (sim::mover(sim::Arena::kPeek, round) != seat) {
+                    continue;
+                }
+                ++rounds;
+                const auto* peeker = find(self.sight_events, round);
+                const auto* holder = find(game.metrics(1 - seat).sight_events, round);
+                const auto* truth = find(game.true_sights(), round);
+                if (peeker == nullptr) {
+                    ++peeker_never_saw;
+                    continue;
+                }
+                if (holder == nullptr) {
+                    ++holder_never_saw;
+                    continue;
+                }
+                advantages.push_back(static_cast<int>(holder->tick) - static_cast<int>(peeker->tick));
+                if (truth != nullptr) {
+                    leads.push_back(static_cast<int>(truth->tick) - static_cast<int>(peeker->tick));
+                    lags.push_back(static_cast<int>(holder->tick) - static_cast<int>(truth->tick));
+                }
+            }
+        }
+    }
+    std::ranges::sort(advantages);
+    std::ranges::sort(leads);
+    std::ranges::sort(lags);
+    const auto ms = [](const std::vector<int>& sorted, double q) {
+        return sorted.empty() ? std::string() : std::to_string(static_cast<int>(tick_ms(quantile(sorted, q))));
+    };
+    const methods::Settings& settings = base.settings;
+    const methods::Method method = settings.method;
+    const net::Conditions& network = base.conditions[0];
+    std::printf("%s,%d,%d,%d,%lld,%s,%s,%s,%s,%d,%d,%zu,%d,%d,%s,%s,%s,%s,%s,%s,%s,%d\n",
+                methods::name(method), pair[0], pair[1], network.loss_percent,
+                static_cast<long long>(network.jitter.count() / 1000),
+                method != methods::Method::kRollback ? std::to_string(settings.buffer_ticks).c_str() : "",
+                method == methods::Method::kPrediction
+                    ? std::to_string(settings.interpolation_ticks).c_str()
+                    : "",
+                method == methods::Method::kRollback ? std::to_string(settings.input_delay_ticks).c_str()
+                                                     : "",
+                method == methods::Method::kRollback ? (settings.time_sync ? "on" : "off") : "",
+                matches, rounds, advantages.size(), holder_never_saw, peeker_never_saw,
+                ms(advantages, 0.1).c_str(), ms(advantages, 0.5).c_str(), ms(advantages, 0.9).c_str(),
+                ms(leads, 0.5).c_str(), ms(leads, 0.9).c_str(), ms(lags, 0.5).c_str(),
+                ms(lags, 0.9).c_str(), peeker_won);
+}
+
+void play_peek(const cli::Options& options) {
+    std::printf("method,peeker_rtt_ms,holder_rtt_ms,loss_percent,jitter_ms,buffer,interp,delay,sync,"
+                "matches,rounds,both_saw,holder_never_saw,peeker_never_saw,advantage_p10_ms,"
+                "advantage_median_ms,advantage_p90_ms,lead_median_ms,lead_p90_ms,lag_median_ms,"
+                "lag_p90_ms,peeker_won\n");
+    using methods::Method;
+    cli::Options base = options;
+    base.settings.rules.arena = sim::Arena::kPeek;
+    for (net::Conditions& conditions : base.conditions) {
+        conditions.loss_percent = 5;
+    }
+    // Both pairs of an unequal pair: each player peeks in half the rounds.
+    const auto rows = [](const cli::Options& cell, std::array<int, 2> pair) {
+        peek_row(cell, pair);
+        if (pair[0] != pair[1]) {
+            peek_row(cell, {pair[1], pair[0]});
+        }
+    };
+    constexpr std::array<int, 2> kPairs[] = {{0, 0},     {30, 30},   {30, 200},
+                                             {100, 100}, {150, 150}, {200, 200}};
+    for (const Method method : {Method::kNaive, Method::kPrediction, Method::kRollback}) {
+        cli::Options cell = base;
+        cell.settings.method = method;
+        for (const auto& pair : kPairs) {
+            rows(cell, pair);
+        }
+    }
+    // What the server's buffer and the client's interpolation add (the
+    // defaults, 2 and 3, are above).
+    for (const auto& pair : {std::array{0, 0}, std::array{30, 30}, std::array{150, 150}}) {
+        for (int buffer = 0; buffer <= 2; ++buffer) {
+            for (int interpolation = 0; interpolation <= 3; ++interpolation) {
+                if (buffer == options.settings.buffer_ticks &&
+                    interpolation == options.settings.interpolation_ticks) {
+                    continue;
+                }
+                cli::Options cell = base;
+                cell.settings.method = Method::kPrediction;
+                cell.settings.buffer_ticks = buffer;
+                cell.settings.interpolation_ticks = interpolation;
+                rows(cell, pair);
+            }
+        }
+    }
+    // What rollback's input delay changes (the default, 2, is above).
+    for (const auto& pair :
+         {std::array{0, 0}, std::array{30, 30}, std::array{30, 200}, std::array{150, 150}}) {
+        for (int delay = 0; delay <= 3; ++delay) {
+            if (delay == options.settings.input_delay_ticks) {
+                continue;
+            }
+            cli::Options cell = base;
+            cell.settings.method = Method::kRollback;
+            cell.settings.input_delay_ticks = delay;
+            rows(cell, pair);
+        }
+    }
+    // Without time sync, neither peer waits for the other.
+    {
+        cli::Options cell = base;
+        cell.settings.method = Method::kRollback;
+        cell.settings.time_sync = false;
+        rows(cell, {30, 200});
+    }
+    // Each method on a perfect network: no latency, jitter, loss, copies or
+    // reordering.
+    for (const Method method : {Method::kNaive, Method::kPrediction, Method::kRollback}) {
+        cli::Options cell = base;
+        cell.settings.method = method;
+        for (net::Conditions& conditions : cell.conditions) {
+            conditions = net::Conditions{};
+        }
+        rows(cell, {0, 0});
+    }
+}
+
 void play(const cli::Options& options, Columns columns) {
     const methods::Settings settings = duel_settings(options);
     methods::Session game(options.conditions, options.seed, settings);
@@ -189,13 +364,15 @@ int main(int argc, char** argv) {
     const bool rules = mode == "--rules";
     const bool trades = mode == "--trades";
     const bool hits = mode == "--hits";
-    if (grid || sweep || rules || trades || hits) {
+    const bool peek = mode == "--peek";
+    if (grid || sweep || rules || trades || hits || peek) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options) {
         std::fprintf(stderr,
-                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits] [options]\n"
+                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits | --peek]\n"
+                     "                        [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
                      "          trip pairs both ways round, losses of 0 and 5%%, seeds 1 to 8 (--method,\n"
@@ -207,12 +384,19 @@ int main(int argc, char** argv) {
                      "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n"
                      "  --trades claim with trade windows from 0 to 800 ms, 30/200 both ways\n"
                      "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n"
-                     "  --hits  one match: its shots and hits taken, one line each\n%s",
+                     "  --hits  one match: its shots and hits taken, one line each\n"
+                     "  --peek  the peeker's advantage in peek: every method, round trips from\n"
+                     "          0/0 to 200/200, prediction's buffer and interpolation, rollback's\n"
+                     "          input delay, 5%% loss, seeds 1 to 8, one row per setting\n%s",
                      cli::kUsage);
         return 2;
     }
     if (hits) {
         print_events(*options);
+        return 0;
+    }
+    if (peek) {
+        play_peek(*options);
         return 0;
     }
 
