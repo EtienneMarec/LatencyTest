@@ -1625,3 +1625,37 @@ written.
 
 **Not checked.** The sources themselves were not read again: the claims are
 the ones gathered on 2026-12-18, with their stated caveats.
+
+## 2026-12-20: step 12, the write-up
+
+Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md). Each
+task has its own entry above.
+
+**What was made.**
+- `latency_hit_tool --hits`: one match's judged shots and hits taken, by tick
+  (task 1).
+- `latency_app --duel`, with `--from` and `--ticks` for `--frames`: the window
+  plays the hit tool's match, each screen labelled with its round trip and the
+  hit rule (task 2).
+- [`media/step12-disputed.mp4`](media/step12-disputed.mp4): one shot at
+  30/200 ms judged under `present` (refused) and `rewind` (the runner hit
+  216 ms after reaching cover), slowed 4 times (task 3).
+- [What the measures showed](research/hit-registration.md#what-the-measures-showed):
+  each claim from the games and papers against steps 9 to 11 (task 4).
+- README: a "Hit registration" section (the question, one table at 30/200 in
+  `crossing`, the video, links) and the step 12 row; `CLAUDE.md`: the duel
+  command (task 5).
+
+**Proof.** Four builds, no warning, `ctest` passes in each (task 2). The CSVs
+of steps 7 to 11 remade identical (5a2618c4656203ec, 4908147cd8e5c94d,
+fb209234e1fcad2d, 977b70effc152242, 85d3fafcbd70948c); `latency_app --smoke`
+gives the same image as before step 12. The window's images show each event
+`--hits` lists at its tick (three checked); the video was checked on images
+taken from it and watched by the user. The README table's numbers are the
+`crossing` rows of `python scripts/rule_table.py --pair 30,200`.
+
+**Failures.** None in the code. The first draft of task 4 used out-of-date
+numbers from the step 9 and 10 entries (task 4 entry).
+
+**Not checked.** The window's whole match against the hit tool's, tick by
+tick; the sources were not read again for task 4.

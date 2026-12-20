@@ -446,6 +446,8 @@ Done on 2026-12-20. See the journal.
 
 ### Task 5: write-up
 
+Done on 2026-12-20. See the journal.
+
 - README: a short "Hit registration" section (the question, the result in
   one table, the video, links to the journal).
 - Journal entry "step 12", `CLAUDE.md` commands.
