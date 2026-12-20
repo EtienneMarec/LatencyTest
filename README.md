@@ -143,7 +143,8 @@ round trip the server measures is at most `--rewind-threshold <ms>`. With
 `--hit-rule per_shot`, a shot is rewound unless its target was already behind
 cover on their own screen, as the server can rebuild it. `--rules` plays every
 method and rule side by side (960 duels) and `--trades` plays `claim` by trade
-window (240 duels); the script prints the step 11 tables from them:
+window (240 duels); the script prints the step 11 tables from them. `--hits`
+lists one match's shots and hits taken, one line each, to find a disputed shot:
 
 ```
 build/msvc/src/tools/Release/latency_hit_tool.exe --method prediction --arena crossing --rtt 30,200

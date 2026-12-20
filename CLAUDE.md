@@ -41,7 +41,8 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - Rules: `python scripts/rule_table.py [--pair 30,200]` prints the step 11 tables from
-  step11-rules.csv and step11-trades.csv
+  step11-rules.csv and step11-trades.csv; `latency_hit_tool --hits [options]` lists one
+  match's shots and hits taken
 - UDP proof: `powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1` plays 6 matches
   between two `latency_peer` processes (about 6 minutes) and compares their hashes
 

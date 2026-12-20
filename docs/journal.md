@@ -1472,3 +1472,31 @@ python scripts/measure.py
 python scripts/rule_table.py
 python scripts/rule_table.py --pair 100,200
 ```
+
+## 2026-12-20: step 12, task 1: the list of disputed hits
+
+Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+
+**What was added.** `PlayerMetrics` keeps, besides its counters, one event
+per judged shot that was seen on target or hit (when pressed, when played,
+round, seen, hit) and one per hit a screen showed (when, round, behind cover,
+for how long). `latency_hit_tool --hits` plays one match and prints them, in
+tick order. Ticks are the session's, the ones `latency_app --frames` numbers
+its images by; the round ties a shot to the hit it caused.
+
+**Proof.** Two tests: in every method and arena at 30/200 ms with 5% loss,
+the lists give the same seen hits, refusals, unseen hits, hits taken and
+cover times as the counters; on a perfect network every hit a screen shows
+comes from a hit of the opponent in the same round, played no later, and
+none is behind cover. The CSVs of steps 7 to 11 are unchanged.
+
+**The shot for the video.** Crossing at 30/200, 5% loss, seed 1. Red (200 ms,
+holding) presses at tick 141; the server plays the shot at tick 149. Under
+`present` it is refused; under `rewind` 1,000 ms it hits, and Blue (30 ms,
+running) sees the hit at tick 151, after 216 ms with the whole circle behind
+the wall on their own screen. Until tick 149 both matches are the same.
+
+```
+latency_hit_tool --hits --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule present
+latency_hit_tool --hits --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
+```

@@ -392,6 +392,9 @@ same, so that first shot is one shot seen under both rules.
 
 ### Task 1: list the disputed hits
 
+Done on 2026-12-20. As planned, with the events kept in `PlayerMetrics`;
+the shot for task 3 is seed 1, tick 141. See the journal.
+
 - `latency_hit_tool --hits` (single match only): one row per hit the real
   game gave, as CSV: tick, shooter, target, the shooter's round trip, whether
   the shooter's screen showed it as a hit, whether the target's whole circle
