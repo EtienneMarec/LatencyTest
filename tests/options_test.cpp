@@ -62,6 +62,16 @@ TEST_CASE("the burst length of losses is read, for each player") {
     CHECK_FALSE(cli::same_network(*options));
 }
 
+TEST_CASE("stalls are read, for each player") {
+    const std::vector<const char*> arguments{"--spike-every", "5000", "--spike-length", "0,300"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->conditions[0].spike_every == 5000ms);
+    CHECK(options->conditions[1].spike_every == 5000ms);
+    CHECK(options->conditions[0].spike_length == 0ms);
+    CHECK(options->conditions[1].spike_length == 300ms);
+}
+
 TEST_CASE("the weapon and the arena are read") {
     const std::vector<const char*> arguments{"--weapon", "hitscan", "--arena", "crossing"};
     const auto options = cli::parse_options(arguments);
@@ -145,7 +155,7 @@ TEST_CASE("wrong options are refused") {
         {"--buffer", "61"}, {"--interp", "61"}, {"--method", "lockstep"}, {"--bullets", "none"},
         {"--delay", "11"},  {"--limit", "0"},  {"--limit", "31"}, {"--late", "601"}, {"--sync", "yes"},
         {"--rtt", "30,"},   {"--rtt", ",30"},  {"--rtt", "30,200,50"}, {"--loss", "5,101"},
-        {"--rtt", "30;200"}, {"--burst", "0"}, {"--burst", "101"}, {"--weapon", "laser"}, {"--arena", "maze"}, {"--arena", ""},
+        {"--rtt", "30;200"}, {"--burst", "0"}, {"--burst", "101"}, {"--spike-every", "60001"}, {"--spike-length", "10001"}, {"--weapon", "laser"}, {"--arena", "maze"}, {"--arena", ""},
     };
     for (const auto& arguments : wrong) {
         CAPTURE(arguments[0]);

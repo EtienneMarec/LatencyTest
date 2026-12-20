@@ -324,3 +324,76 @@ TEST_CASE("a burst length of 1 is the independent loss") {
     const std::set<std::uint32_t> recorded{12, 17, 19, 35, 68, 80, 187, 197};
     CHECK(lost(send_numbered(one, 42, 200), 200) == recorded);
 }
+
+TEST_CASE("a packet sent during a stall leaves at its end, and order is kept") {
+    const Conditions stalling{.latency = 75ms, .spike_every = 1000ms, .spike_length = 300ms};
+    Impairment impairment(stalling, 5);
+    std::vector<std::int64_t> sent;
+    std::vector<std::pair<std::int64_t, std::int64_t>> arrived;  // (time, sent at)
+    int delayed = 0;
+    std::int64_t longest_wait = 0;  // µs
+    for (std::int64_t ms = 0; ms < 20'000; ++ms) {
+        const Time now = std::chrono::milliseconds(ms);
+        util::ByteWriter writer;
+        writer.u32(static_cast<std::uint32_t>(ms));
+        impairment.send(now, writer.bytes());
+        // In µs: stalls fall at any microsecond.
+        const std::int64_t leaves = impairment.stall_end(now).count();
+        const std::int64_t wait = leaves - ms * 1000;
+        CHECK(wait >= 0);
+        CHECK(wait <= 300'000);
+        delayed += wait > 0 ? 1 : 0;
+        longest_wait = std::max(longest_wait, wait);
+        // Received at the first whole ms the packet is due.
+        sent.push_back((leaves + 75'000 + 999) / 1000);
+        while (const auto packet = impairment.take_due(now)) {
+            util::ByteReader reader(*packet);
+            arrived.emplace_back(ms, reader.u32());
+        }
+    }
+    // About 20 stalls of 300 ms, so 6,000 ms of packets held.
+    CHECK(delayed > 4000);
+    CHECK(delayed < 8000);
+    CHECK(longest_wait > 299'000);
+    REQUIRE(arrived.size() > 19'000);
+    for (std::size_t i = 0; i < arrived.size(); ++i) {
+        CHECK(arrived[i].second == static_cast<std::int64_t>(i));  // In sending order.
+        CHECK(arrived[i].first == sent[i]);
+    }
+}
+
+TEST_CASE("stalls fall at the same times whatever packets are sent") {
+    const Conditions stalling{.latency = 75ms, .loss_percent = 5, .burst_packets = 4,
+                              .spike_every = 2000ms, .spike_length = 500ms};
+    Impairment busy(stalling, 9);
+    Impairment idle(stalling, 9);
+    const std::vector<std::uint8_t> bytes{1};
+    int stalled = 0;
+    for (std::int64_t ms = 0; ms < 60'000; ++ms) {
+        const Time now = std::chrono::milliseconds(ms);
+        if (ms % 16 == 0) {
+            busy.send(now, bytes);
+            while (busy.take_due(now)) {
+            }
+        }
+        CHECK(busy.stall_end(now) == idle.stall_end(now));
+        stalled += idle.stall_end(now) > now ? 1 : 0;
+    }
+    CHECK(stalled > 0);
+}
+
+TEST_CASE("stalls do not change which packets are lost") {
+    Conditions stalling = kTarget;
+    stalling.spike_every = 5000ms;
+    stalling.spike_length = 300ms;
+    CHECK(lost(send_numbered(stalling, 42, 2000), 2000) == lost(send_numbered(kTarget, 42, 2000), 2000));
+    CHECK(send_numbered(stalling, 42, 2000) != send_numbered(kTarget, 42, 2000));
+}
+
+TEST_CASE("without stalls, nothing waits") {
+    Impairment impairment(kTarget, 3);
+    for (std::int64_t ms = 0; ms < 10'000; ms += 7) {
+        const Time now = std::chrono::milliseconds(ms);
+        CHECK(impairment.stall_end(now) == now);
+    }
+}

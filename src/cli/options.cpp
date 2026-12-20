@@ -58,6 +58,10 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
         } else if (name == "--burst") {
             each(100, [](net::Conditions& c, int packets) { c.burst_packets = packets; });
             ok = ok && values[0] >= 1 && values[1] >= 1;
+        } else if (name == "--spike-every") {
+            each(60'000, [](net::Conditions& c, int ms) { c.spike_every = net::Time{ms * 1000}; });
+        } else if (name == "--spike-length") {
+            each(kMaxMilliseconds, [](net::Conditions& c, int ms) { c.spike_length = net::Time{ms * 1000}; });
         } else if (name == "--seed") {
             ok = parse(text, UINT64_MAX, options.seed);
         } else if (name == "--buffer") {

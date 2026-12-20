@@ -15,6 +15,7 @@ constexpr int kMillion = 1'000'000;
 // The second generator's seed: a fixed change of the first one's, so that the
 // two never draw the same numbers.
 constexpr std::uint64_t kExtraSeed = 0x6A09E667F3BCC909U;
+constexpr std::uint64_t kStallSeed = 0xBB67AE8584CAA73BU;
 
 // Uniform between -jitter and +jitter.
 Time draw_jitter(util::Random& random, Time jitter) {
@@ -24,7 +25,13 @@ Time draw_jitter(util::Random& random, Time jitter) {
 }  // namespace
 
 Impairment::Impairment(const Conditions& conditions, std::uint64_t seed)
-    : conditions_(conditions), random_(seed), extra_random_(seed ^ kExtraSeed) {
+    : conditions_(conditions),
+      random_(seed),
+      extra_random_(seed ^ kExtraSeed),
+      stall_random_(seed ^ kStallSeed) {
+    if (stalls()) {
+        stall_start_ = draw_stall_gap();
+    }
     // Two states, good and bad. A bad stretch ends with chance 1 / burst at
     // each packet, so it lasts `burst` packets on average. In the long run the
     // share of packets in the bad state is start / (start + end); setting it
@@ -36,6 +43,23 @@ Impairment::Impairment(const Conditions& conditions, std::uint64_t seed)
                                : static_cast<int>(std::min<std::int64_t>(
                                      kMillion, (kMillion * loss + burst * (100 - loss) / 2) /
                                                    (burst * (100 - loss))));
+}
+
+Time Impairment::draw_stall_gap() {
+    const std::int64_t every = conditions_.spike_every.count();
+    return Time{every / 2 + stall_random_.below(static_cast<int>(every + 1))};
+}
+
+Time Impairment::stall_end(Time now) {
+    if (!stalls()) {
+        return now;
+    }
+    const Time length = conditions_.spike_length;
+    while (stall_start_ + length <= now) {
+        // Stalls never overlap.
+        stall_start_ += std::max(draw_stall_gap(), length);
+    }
+    return now >= stall_start_ ? stall_start_ + length : now;
 }
 
 bool Impairment::next_in_burst() {
@@ -62,8 +86,9 @@ void Impairment::send(Time now, std::span<const std::uint8_t> bytes) {
         return;
     }
 
+    const Time leaves = stall_end(now);
     const auto deliver_after = [&](Time delay) {
-        in_flight_.emplace(now + std::max(delay, Time{0}), Packet(bytes.begin(), bytes.end()));
+        in_flight_.emplace(leaves + std::max(delay, Time{0}), Packet(bytes.begin(), bytes.end()));
     };
     stats_.held_back += is_held_back ? 1 : 0;
     deliver_after(conditions_.latency + jitter + (is_held_back ? kReorderDelay : Time{0}));

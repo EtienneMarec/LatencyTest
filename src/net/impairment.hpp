@@ -26,6 +26,12 @@ struct Conditions {
     // (everything lost), and switches so that the share lost is still
     // loss_percent and a bad stretch lasts this many packets on average.
     int burst_packets = 1;
+    // Stalls: the link stops for spike_length, about every spike_every (from
+    // one stall's start to the next, uniformly between half and one and a
+    // half times). A packet sent during a stall leaves at its end, then takes
+    // its usual latency. Off while either is 0.
+    Time spike_every{0};
+    Time spike_length{0};
 
     bool operator==(const Conditions&) const = default;
 };
@@ -63,9 +69,19 @@ public:
 
     [[nodiscard]] const Stats& stats() const { return stats_; }
 
+    // When a packet sent at `now` leaves: the end of the stall `now` falls
+    // in, or `now`. The stalls depend on the seed only, not on the packets.
+    // Times asked must not go back.
+    [[nodiscard]] Time stall_end(Time now);
+
 private:
     // Whether the next packet is lost, when losses come in bursts.
     bool next_in_burst();
+    [[nodiscard]] bool stalls() const {
+        return conditions_.spike_every > Time{0} && conditions_.spike_length > Time{0};
+    }
+    // From one stall's start to the next.
+    Time draw_stall_gap();
 
     Conditions conditions_;
     util::Random random_;
@@ -76,6 +92,10 @@ private:
     int burst_start_ = 0;
     int burst_end_ = 0;
     bool in_burst_ = false;
+    // Its own generator, so that stalls fall at the same times whatever
+    // packets are sent, and whatever the burst state drew.
+    util::Random stall_random_;
+    Time stall_start_{0};  // Of the current or next stall.
     Stats stats_;
     std::multimap<Time, Packet> in_flight_;  // By arrival time.
 };
