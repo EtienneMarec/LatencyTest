@@ -1581,3 +1581,47 @@ latency_app --duel --frames present --from 90 --ticks 122 --method prediction --
 latency_app --duel --frames rewind --from 90 --ticks 122 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
 ffmpeg -framerate 15 -start_number 90 -i present/frame_%05d.png -framerate 15 -start_number 90 -i rewind/frame_%05d.png -filter_complex "[0][1]vstack" -frames:v 121 -c:v libx264 -crf 28 -pix_fmt yuv420p step12-disputed.mp4
 ```
+
+## 2026-12-20: step 12, task 4: the research notes against the measures
+
+Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+
+**What was written.** [`research/hit-registration.md`](research/hit-registration.md)
+has a new section, "What the measures showed": for each claim from a game or
+a paper, what steps 9 to 11 measured and whether it agrees, differs or cannot
+be tested. In short: Bernier (present misses a moving target) and Valve (a
+rewind hits behind cover) agree; the CS2 200 ms limit cannot be tested, and
+a limit in ms stands for a different ping in each game; Hunt's 800 ms cap
+never cuts here; Hunt's 75 ms trade window does not treat connections the
+same; Siege's threshold agrees as simplified; Lee and Chang's per-shot rule
+differs in two ways; Riot's peeker's advantage agrees in direction. Two lines
+that were no longer true were fixed: `present` is the default rule, not
+"what the prediction method does today", and the six rows of "What this
+project can test" have been built.
+
+**A new measure: the peeker without network delay.** In `peek`, 8 seeds,
+0 ms round trip, no jitter, loss, copies or reordering: with prediction the
+peeker won 543 of 568 rounds (96%), with rollback 274 of 552 (50%). So under
+prediction the peeker's edge does not need ping: the server's buffer and the
+interpolation are enough (reasoning on the cause).
+
+```
+for m in prediction rollback; do for s in 1 2 3 4 5 6 7 8; do
+  latency_hit_tool --method $m --arena peek --rtt 0 --jitter 0 --loss 0 --duplicate 0 --reorder 0 --seed $s | tail -2
+done; done   # summed: won_moving of rounds_moving
+```
+
+**Failures.** The first draft took its numbers from the step 9 and step 10
+entries above. Checked against the current CSVs, several are out of date: the
+corrections of 2026-12-19 changed both CSVs after those entries were written.
+Prediction in `crossing` at 30/30 refuses 97% (167/172) of seen hits, not 94%;
+in `peek` the holder wins no round at all (0 of 566 at 30/30, 0 of 1,134 at
+30/200), not 3 of 763; at 30/200 under `rewind` 200 ms, the 200 ms player is
+refused 327 of 327 seen hits, not 337, and the 100 ms player 87% (40/46), not
+88%. The step 9 "perfect network" figure (peeker winning 49 to 61%) was not
+reproduced at 0 ms (96%, above); how it was measured is not recorded. The
+notes now use the current data only. The older entries are left as they were
+written.
+
+**Not checked.** The sources themselves were not read again: the claims are
+the ones gathered on 2026-12-18, with their stated caveats.

@@ -434,6 +434,8 @@ See the journal.
 
 ### Task 4: the research notes against the measures
 
+Done on 2026-12-20. See the journal.
+
 - `docs/research/hit-registration.md`: a section "What the measures showed".
   For each claim from a game or a paper (CS2's 200 ms limit, Hunt's 800 ms
   cap and 75 ms trade window, Siege's ping threshold, Lee and Chang's
