@@ -369,6 +369,9 @@ Done on 2026-12-20. As planned; `threshold` and `per_shot` rewind up to
 
 ### Task 6: proof, journal
 
+Done on 2026-12-20. The tables print at 30/200 and, with `--pair 100,200`,
+at 100/200. See the journal entry "step 11".
+
 - **Proof**: one table at 30/200 (and 100/200 in the CSV): for each rule,
   each player's seen hits refused (shooter), hits taken behind cover
   (target), what the server did (rewound, refused claims, trades,

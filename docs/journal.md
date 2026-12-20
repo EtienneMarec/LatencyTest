@@ -1317,3 +1317,158 @@ hashes on both processes.
   `walls`: 51, 308, 540, 577 and 577 at 0, 66, 150, 300 and 800 ms, and their
   points go 211, 468, 700, 737 and 737, while the 30 ms player keeps 663 to
   735, of 738 rounds. From 300 ms, both players score in nearly every round.
+
+## 2026-12-20: step 11, the rules `claim`, `threshold` and `per_shot`, compared
+
+Plan: [step 11](superpowers/plans/2026-12-18-hit-registration-plan.md). Each
+task has its own entry above: the 7% in `peek` (a client bug, fixed), the
+rule `claim` and its trade window, the measured round trips and the rule
+`threshold`, the rule `per_shot`, the table.
+
+**What was built.**
+- `claim`: the shooter's screen says hit or miss; the server checks a hit
+  against its own past (depth at most 800 ms, target within 8 px of the
+  claimed place, no wall on the line). A shooter who just died still scores a
+  hit claimed within the trade window (75 ms, played as 66: whole ticks).
+- `threshold`: as `rewind`, but only for a player whose round trip, measured
+  by the server, is at most 140 ms (8 ticks, played as 133 ms).
+- `per_shot`: as `rewind`, but a shot whose target was already behind cover
+  on the target's own screen, as the server rebuilds it, is judged on the
+  present.
+- `latency_hit_tool --rules` and `--trades`, 1,200 duels, into
+  `docs/data/step11-rules.csv` and `step11-trades.csv`;
+  `python scripts/rule_table.py [--pair 30,200]` prints the tables below.
+
+**Proof.** Both CSVs are the same in the four builds, byte for byte
+(SHA-256 starting 977b70effc152242 and 85d3fafcbd70948c); the step 7, 9 and
+10 CSVs are unchanged; no compiler warning; `ctest` passes in the four; the
+UDP proof gives the same hashes on both processes in its 6 matches.
+
+At 30/200 ms, 5% loss, 8 seeds and both seat orders summed. Each cell: the
+30 ms player / the 200 ms player. Seen hits refused: of the shots the
+player's screen showed on target (as shooter). Hits taken behind cover: of
+the hits the player took, those with their whole circle hidden on their own
+screen (as target). Points: a trade scores without a new round, so points
+can add up to more than the rounds. Rewound: shots tested in the past. Sent
+back: shots `per_shot` judged on the present because the target was hidden.
+The same table at 100/200 is printed by `--pair 100,200`.
+
+| Arena | Rule | Seen hits refused | Hits taken behind cover | Points of rounds | Rewound | Sent back | Claims refused | Trades |
+|---|---|---|---|---|---|---|---|---|
+| peek | naive | 58% (942/1630) / 100% (941/943) | 0% (0/2) / 0% (0/688) | 688 / 2 of 690 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| peek | present | 4% (24/591) / 0% (1/568) | 0% (0/567) / 0% (0/567) | 567 / 567 of 1134 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| peek | rewind 200 ms | 0% (0/592) / 0% (1/559) | 0% (0/558) / 0% (0/592) | 592 / 558 of 1136 | 592 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| peek | rewind 1,000 ms | 0% (0/592) / 0% (1/559) | 0% (0/558) / 0% (0/592) | 592 / 558 of 1136 | 592 / 559 | 0 / 0 | 0 / 0 | 0 / 0 |
+| peek | claim | 0% (0/592) / 0% (1/559) | 0% (0/566) / 0% (0/705) | 705 / 566 of 1136 | 592 / 558 | 0 / 0 | 0 / 0 | 113 / 8 |
+| peek | threshold | 0% (0/592) / 0% (1/559) | 0% (0/558) / 0% (0/592) | 592 / 558 of 1136 | 592 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| peek | per_shot | 0% (0/592) / 0% (1/559) | 0% (0/558) / 0% (0/592) | 592 / 558 of 1136 | 199 / 559 | 0 / 0 | 0 / 0 | 0 / 0 |
+| peek | rollback | 17% (121/697) / 20% (142/728) | 0% (0/586) / 0% (0/576) | 576 / 586 of 1103 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | naive | 0% (0/8) / 36% (5/14) | 0% (0/9) / 0% (0/9) | 9 / 9 of 18 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | present | 99% (67/68) / 100% (278/278) | - / 100% (7/7) | 7 / 0 of 7 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | rewind 200 ms | 0% (0/8) / 100% (327/327) | - / 100% (8/8) | 8 / 0 of 8 | 12 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | rewind 1,000 ms | 0% (1/207) / 0% (0/205) | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 | 270 / 250 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | claim | 0% (1/207) / 0% (0/205) | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 | 206 / 205 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | threshold | 0% (0/8) / 100% (327/327) | - / 100% (8/8) | 8 / 0 of 8 | 12 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| crossing | per_shot | 33% (4/12) / 100% (323/323) | - / 100% (8/8) | 8 / 0 of 8 | 12 / 0 | 4 / 323 | 0 / 0 | 0 / 0 |
+| crossing | rollback | 27% (70/259) / 27% (69/253) | 0% (0/224) / 0% (0/226) | 226 / 224 of 450 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | naive | 6% (40/645) / 12% (6/48) | 0% (0/44) / 0% (0/605) | 605 / 44 of 647 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | present | 0% (0/615) / 0% (0/160) | 0% (0/160) / 0% (0/615) | 615 / 160 of 738 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | rewind 200 ms | 0% (0/615) / 0% (0/160) | 0% (0/160) / 0% (0/615) | 615 / 160 of 738 | 615 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | rewind 1,000 ms | 0% (0/615) / 0% (0/160) | 0% (0/160) / 0% (0/615) | 615 / 160 of 738 | 615 / 160 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | claim | 0% (0/615) / 0% (0/160) | 0% (0/468) / 0% (0/735) | 735 / 468 of 738 | 615 / 160 | 0 / 0 | 0 / 0 | 120 / 308 |
+| walls | threshold | 0% (0/615) / 0% (0/160) | 0% (0/160) / 0% (0/615) | 615 / 160 of 738 | 615 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | per_shot | 0% (0/615) / 0% (0/160) | 0% (0/160) / 0% (0/615) | 615 / 160 of 738 | 615 / 160 | 0 / 0 | 0 / 0 | 0 / 0 |
+| walls | rollback | 0% (0/368) / 0% (0/448) | 0% (0/448) / 0% (0/368) | 368 / 448 of 751 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+`claim` at 30/200 by trade window, same conditions:
+
+| Arena | Trade window | Trades | Hits taken behind cover | Points of rounds |
+|---|---|---|---|---|
+| peek | 0 ms | 11 / 7 | 0% (0/565) / 0% (0/603) | 603 / 565 of 1136 |
+| peek | 66 ms | 113 / 8 | 0% (0/566) / 0% (0/705) | 705 / 566 of 1136 |
+| peek | 150 ms | 122 / 24 | 0% (0/582) / 0% (0/714) | 714 / 582 of 1136 |
+| peek | 300 ms | 122 / 170 | 0% (0/728) / 0% (0/714) | 714 / 728 of 1136 |
+| peek | 800 ms | 122 / 170 | 0% (0/728) / 0% (0/714) | 714 / 728 of 1136 |
+| crossing | 0 ms | 0 / 0 | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 |
+| crossing | 66 ms | 0 / 0 | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 |
+| crossing | 150 ms | 0 / 0 | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 |
+| crossing | 300 ms | 0 / 0 | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 |
+| crossing | 800 ms | 0 / 0 | 100% (205/205) / 100% (206/206) | 206 / 205 of 411 |
+| walls | 0 ms | 48 / 51 | 0% (0/211) / 0% (0/663) | 663 / 211 of 738 |
+| walls | 66 ms | 120 / 308 | 0% (0/468) / 0% (0/735) | 735 / 468 of 738 |
+| walls | 150 ms | 120 / 540 | 0% (0/700) / 0% (0/735) | 735 / 700 of 738 |
+| walls | 300 ms | 120 / 577 | 0% (0/737) / 0% (0/735) | 735 / 737 of 738 |
+| walls | 800 ms | 120 / 577 | 0% (0/737) / 0% (0/735) | 735 / 737 of 738 |
+
+**What the numbers say.**
+- *No rule removes both errors; each picks who pays.* With `present`, the
+  shooter pays: in `crossing` 100% (278/278) of the 200 ms player's seen hits
+  are refused and the matches stick at 7 rounds. With `rewind` 1,000 ms or
+  `claim`, the target pays: nothing seen is refused and the rounds split
+  (206 and 205 of 411), but every hit on the runner lands behind cover on
+  their own screen, for both pings. `threshold` and `per_shot` give the
+  shooter's side back to the 200 ms player only.
+- *`threshold` cuts on the ping, not on the depth.* At 30/200 it gives the
+  same numbers as `rewind` 200 ms in all three arenas: the 30 ms player is
+  compensated, the 200 ms player (measured 216 ms) is not. At 100/200 they
+  part: the 100 ms player, measured at 116 ms, is under the threshold and is
+  compensated however deep the rewind (183 to 217 ms). In `crossing`, `rewind`
+  200 ms still refuses 87% (40/46) of their seen hits, `threshold` 0% (0/8).
+- *`per_shot` gives `crossing` back its stuck matches.* At 30/200 it sends
+  323 of the 200 ms player's shots back to the present, all of them refused:
+  8 rounds, as under `present`. It cannot stop a hit that reaches the target
+  after they reached cover: the 200 ms runner still took 8 hits of 8 behind
+  cover, as under `present` (7 of 7). At 30/30 it is a middle way: hits
+  behind cover go from 47% (97/206) under `rewind` to 30% (45/151), for 26%
+  (50/195) of seen hits refused and 151 rounds instead of 206.
+- *`per_shot` also refuses shots whose shooter is not yet in sight.* In
+  `peek` it rewound 199 of the 30 ms player's 592 hits, not 592: on the
+  200 ms holder's screen, the peeker is still behind the wall, and a line is
+  blocked both ways (probe in the task 5 entry). The holder stands still, so
+  no verdict changes here; against a holder who moves, the rule would refuse
+  the peeker. Not played.
+- *Here, `claim` is `rewind` without a limit, plus trades.* Of every claim in
+  both CSVs, 2 were refused; the largest gap between a claim and the server's
+  history was 3 px (0 in `peek` and `crossing`). The client shows the
+  server's own states, interpolated, from a deterministic game, so it claims
+  what the server has (reasoning). A game with client animation or
+  extrapolation would claim places the server never had; there the tolerance
+  would matter.
+- *The trade window chooses whose trades count.* A trade must reach the
+  server within the window after the shooter's death; the 200 ms player's
+  shot needs about 100 ms more to get there than the 30 ms player's
+  (reasoning). In `peek` at 66 ms, the 30 ms player traded 113 times and the
+  200 ms player 8; at 300 ms, 122 and 170. In `walls` the 200 ms player
+  trades most even at 66 ms (308 against 120), and from 300 ms both players
+  score in nearly every round (735 and 737 points of 738). 300 and 800 ms
+  give the same numbers: no trade arrived later than 300 ms. Why `walls`
+  differs from `peek` is not measured (trades are not split by role).
+- *For reference:* naive gives the 30 ms player 688 of 690 rounds in `peek`;
+  rollback stays even (576 and 586 of 1,103) with no hit behind cover, but
+  refuses 17 to 27% of what each screen shows in `peek` and `crossing`, as in
+  step 9.
+
+**Failures.** No new one in tasks 5 and 6. The flaw of `per_shot` above is a
+result of the rule as designed, not a bug: a line of sight is blocked both
+ways, and the rule cannot tell which side moved behind the wall.
+
+**Not checked.**
+- The target conditions (150 ms each, 10 ms jitter) are not in the table:
+  its pairs are 30/30, 30/200 and 100/200, at 5% loss only.
+- `per_shot` against a holder who moves; trades under any rule but `claim`.
+- The values taken from games (threshold 140 ms, claim depth 800 ms, trade
+  window 75 ms) are the published ones, not verified in the games.
+
+**Decisions.**
+- In the table, `threshold` and `per_shot` rewind up to 1,000 ms, so that
+  only their own test cuts (Claude's call).
+- `claim` and `threshold` defaults from the games' published values (task 2
+  and 3 entries).
+
+Made with:
+
+```
+python scripts/measure.py
+python scripts/rule_table.py
+python scripts/rule_table.py --pair 100,200
+```
