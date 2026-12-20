@@ -444,3 +444,73 @@ TEST_CASE("per_shot refuses the rewound hits on a target already behind cover") 
         }
     }
 }
+
+TEST_CASE("the event lists hold the same shots and hits as the counters") {
+    // latency_hit_tool --hits prints these lists to find a disputed shot:
+    // they must say what the counters say, shot by shot.
+    for (const methods::Method method : kMethods) {
+        for (const sim::Arena arena : kDuelArenas) {
+            const std::string method_name(methods::name(method));
+            CAPTURE(method_name);
+            CAPTURE(static_cast<int>(arena));
+            methods::Settings settings = duel(method, arena);
+            settings.hit_rule = methods::HitRule::kRewind;
+            settings.rewind_limit_ticks = 60;
+            net::Conditions low = round_trip(30);
+            net::Conditions high = round_trip(200);
+            low.loss_percent = high.loss_percent = 5;
+            methods::Session game(methods::PlayerConditions{low, high}, 1, settings);
+            play_duel(game, 1);
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                CAPTURE(player);
+                const methods::PlayerMetrics& m = game.metrics(player);
+                int seen = 0;
+                int refused = 0;
+                int given = 0;
+                for (const auto& shot : m.shot_events) {
+                    seen += shot.seen ? 1 : 0;
+                    refused += shot.seen && !shot.hit ? 1 : 0;
+                    given += !shot.seen && shot.hit ? 1 : 0;
+                    CHECK(shot.pressed_tick <= shot.judged_tick);
+                }
+                CHECK(seen == m.shots_seen_hit);
+                CHECK(refused == m.seen_refused);
+                CHECK(given == m.unseen_given);
+                std::vector<int> hidden;
+                for (const auto& hit : m.hit_taken_events) {
+                    if (hit.behind_cover) {
+                        hidden.push_back(hit.hidden_ticks);
+                    }
+                }
+                CHECK(m.hit_taken_events.size() == static_cast<std::size_t>(m.hits_taken));
+                CHECK(hidden == m.cover_ticks);
+            }
+        }
+    }
+}
+
+TEST_CASE("on a perfect network, each hit a screen shows comes from a shot of that round") {
+    for (const methods::Method method : kMethods) {
+        for (const sim::Arena arena : kDuelArenas) {
+            const std::string method_name(methods::name(method));
+            CAPTURE(method_name);
+            CAPTURE(static_cast<int>(arena));
+            methods::Session game(net::Conditions{}, 1, duel(method, arena));
+            play_duel(game, 1);
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const methods::PlayerMetrics& target = game.metrics(player);
+                const methods::PlayerMetrics& shooter = game.metrics(1 - player);
+                REQUIRE(!target.hit_taken_events.empty());
+                for (const auto& hit : target.hit_taken_events) {
+                    CAPTURE(hit.round);
+                    CHECK(!hit.behind_cover);
+                    const bool found =
+                        std::ranges::any_of(shooter.shot_events, [&](const auto& shot) {
+                            return shot.hit && shot.round == hit.round && shot.judged_tick <= hit.tick;
+                        });
+                    CHECK(found);
+                }
+            }
+        }
+    }
+}

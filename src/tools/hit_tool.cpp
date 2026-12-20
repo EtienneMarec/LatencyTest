@@ -26,6 +26,12 @@
 // arenas, loss and seeds. Their rows, and those of a single match, add to
 // --sweep's columns the measured round trip and what each rule's server did.
 //
+// With --hits, plays one match and prints its events instead, one line each,
+// in tick order: every judged shot that was seen on target or hit
+// (kind "shot", player = shooter), and every hit a player's screen showed
+// (kind "taken", player = target), with whether they were behind cover.
+// Rounds tie a shot to the hit it caused. Used to find a disputed shot.
+//
 // The weapon is always the instant shot: slow bullets have no shot to judge.
 // The bots draw their reaction times and aim errors from the match seed.
 
@@ -78,17 +84,61 @@ std::array<double, 2> median_and_max_ms(std::vector<int> ticks) {
 // Which columns a row has: --grid's, --sweep's, or all.
 enum class Columns { kGrid, kRule, kAll };
 
-void play(const cli::Options& options, Columns columns) {
+methods::Settings duel_settings(const cli::Options& options) {
     methods::Settings settings = options.settings;
     settings.rules.weapon = sim::Weapon::kHitscan;
-    methods::Session game(options.conditions, options.seed, settings);
-    bots::Duelist bots(options.seed);
+    return settings;
+}
+
+// Plays the match to its end, then lets the last packets arrive.
+void play_match(methods::Session& game, std::uint64_t seed) {
+    bots::Duelist bots(seed);
     while (!sim::match_over(game.true_state())) {
         game.tick(bots.next({&game.screen(0), &game.screen(1)}));
     }
     for (int i = 0; i < kDrainTicks; ++i) {
         game.tick({});
     }
+}
+
+void print_events(const cli::Options& options) {
+    methods::Session game(options.conditions, options.seed, duel_settings(options));
+    play_match(game, options.seed);
+    struct Row {
+        std::uint32_t tick;
+        std::string text;
+    };
+    std::vector<Row> rows;
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const methods::PlayerMetrics& m = game.metrics(player);
+        const int rtt = static_cast<int>(round_trip_ms(options.conditions[player]));
+        for (const auto& shot : m.shot_events) {
+            rows.push_back({shot.judged_tick,
+                            "shot," + std::to_string(player) + "," + std::to_string(rtt) + "," +
+                                std::to_string(shot.round) + "," + std::to_string(shot.pressed_tick) +
+                                "," + std::to_string(shot.judged_tick) + "," +
+                                std::to_string(shot.seen ? 1 : 0) + "," +
+                                std::to_string(shot.hit ? 1 : 0) + ",,"});
+        }
+        for (const auto& hit : m.hit_taken_events) {
+            rows.push_back({hit.tick, "taken," + std::to_string(player) + "," + std::to_string(rtt) +
+                                          "," + std::to_string(hit.round) + ",," +
+                                          std::to_string(hit.tick) + ",,," +
+                                          std::to_string(hit.behind_cover ? 1 : 0) + "," +
+                                          std::to_string(static_cast<int>(tick_ms(hit.hidden_ticks)))});
+        }
+    }
+    std::ranges::stable_sort(rows, {}, &Row::tick);
+    std::printf("kind,player,rtt_ms,round,pressed_tick,tick,seen,hit,behind_cover,hidden_ms\n");
+    for (const Row& row : rows) {
+        std::printf("%s\n", row.text.c_str());
+    }
+}
+
+void play(const cli::Options& options, Columns columns) {
+    const methods::Settings settings = duel_settings(options);
+    methods::Session game(options.conditions, options.seed, settings);
+    play_match(game, options.seed);
 
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         const methods::PlayerMetrics& m = game.metrics(player);
@@ -146,13 +196,14 @@ int main(int argc, char** argv) {
     const bool sweep = mode == "--sweep";
     const bool rules = mode == "--rules";
     const bool trades = mode == "--trades";
-    if (grid || sweep || rules || trades) {
+    const bool hits = mode == "--hits";
+    if (grid || sweep || rules || trades || hits) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options) {
         std::fprintf(stderr,
-                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades] [options]\n"
+                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits] [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
                      "          trip pairs both ways round, losses of 0 and 5%%, seeds 1 to 8 (--method,\n"
@@ -163,9 +214,14 @@ int main(int argc, char** argv) {
                      "  --rules every method and hit rule, 30/30, 30/200 and 100/200 both ways\n"
                      "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n"
                      "  --trades claim with trade windows from 0 to 800 ms, 30/200 both ways\n"
-                     "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n%s",
+                     "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n"
+                     "  --hits  one match: its shots and hits taken, one line each\n%s",
                      cli::kUsage);
         return 2;
+    }
+    if (hits) {
+        print_events(*options);
+        return 0;
     }
 
     std::printf("method,arena,rtt_ms,opp_rtt_ms,loss_percent,seed,player,shots,shots_hit,"

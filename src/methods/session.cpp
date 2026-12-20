@@ -327,10 +327,15 @@ void Session::measure_screen(int viewer) {
         // A rollback can also add a hit to a round already left on screen (a
         // trade found late): the frame before is then the next round's.
         const bool ends_round = now.own_round != player.last_screen.own_round;
-        if (hidden_before && ends_round) {
+        const bool behind_cover = hidden_before && ends_round;
+        if (behind_cover) {
             ++metrics.hits_behind_cover;
             metrics.cover_ticks.push_back(player.hidden_ticks);
         }
+        metrics.hit_taken_events.push_back({.tick = elapsed_ticks_,
+                                            .round = before.round,
+                                            .behind_cover = behind_cover,
+                                            .hidden_ticks = behind_cover ? player.hidden_ticks : 0});
         double nearest = std::numeric_limits<double>::infinity();
         for (const sim::Bullet& bullet : before.bullets[opponent]) {
             if (bullet.active) {
@@ -396,6 +401,13 @@ void Session::judge_real_tick(const sim::State& before, const sim::State& after,
         metrics.shots_seen_hit += seen ? 1 : 0;
         metrics.seen_refused += seen && !shot.hit ? 1 : 0;
         metrics.unseen_given += !seen && shot.hit ? 1 : 0;
+        if (seen || shot.hit) {
+            metrics.shot_events.push_back({.pressed_tick = tick,
+                                           .judged_tick = elapsed_ticks_,
+                                           .round = before.round,
+                                           .seen = seen,
+                                           .hit = shot.hit});
+        }
         if (seen && !shot.hit) {
             const sim::Vec2 target =
                 context.target[shooter].value_or(before.players[1 - shooter].position);

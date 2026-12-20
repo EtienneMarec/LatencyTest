@@ -75,6 +75,25 @@ struct PlayerMetrics {
     int hits_behind_cover = 0;
     std::vector<int> cover_ticks;
 
+    // The same, one event at a time, to find a disputed shot. Ticks are the
+    // session's (elapsed_ticks), rounds the game's round counter.
+    struct ShotEvent {
+        std::uint32_t pressed_tick = 0;  // When the shooter pressed.
+        std::uint32_t judged_tick = 0;   // When the real game played the shot.
+        std::uint16_t round = 0;         // The real game's round.
+        bool seen = false;
+        bool hit = false;
+    };
+    struct HitTakenEvent {
+        std::uint32_t tick = 0;     // When this player's screen showed the hit.
+        std::uint16_t round = 0;    // The round the screen showed before it.
+        bool behind_cover = false;  // Counted in hits_behind_cover.
+        int hidden_ticks = 0;
+    };
+    // This player's judged shots that were seen on target or hit.
+    std::vector<ShotEvent> shot_events;
+    std::vector<HitTakenEvent> hit_taken_events;
+
     // Rounds of the real game by this player's role (sim::mover): [0] moving,
     // [1] holding. In arenas without roles, player 0 counts as moving.
     std::array<int, 2> rounds{};
