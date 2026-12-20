@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bots/duelist.hpp"
@@ -511,6 +512,119 @@ TEST_CASE("on a perfect network, each hit a screen shows comes from a shot of th
                     CHECK(found);
                 }
             }
+        }
+    }
+}
+
+namespace {
+
+// For each round of `peek` where both screens saw the other: the holder's
+// first sight minus the peeker's, in ticks. Also counts the rounds where one
+// screen never did.
+struct PeekAdvantages {
+    std::vector<int> ticks;
+    int one_never_saw = 0;
+};
+
+const methods::PlayerMetrics::SightEvent* sight_in(const methods::PlayerMetrics& metrics,
+                                                    std::uint16_t round) {
+    for (const auto& event : metrics.sight_events) {
+        if (event.round == round) {
+            return &event;
+        }
+    }
+    return nullptr;
+}
+
+PeekAdvantages peek_advantages(const methods::Session& game) {
+    PeekAdvantages result;
+    const std::uint16_t rounds = game.true_state().round;
+    for (std::uint16_t round = 0; round < rounds; ++round) {
+        const int peeker = sim::mover(sim::Arena::kPeek, round);
+        const auto* seen_by_peeker = sight_in(game.metrics(peeker), round);
+        const auto* seen_by_holder = sight_in(game.metrics(1 - peeker), round);
+        if (seen_by_peeker == nullptr || seen_by_holder == nullptr) {
+            ++result.one_never_saw;
+            continue;
+        }
+        result.ticks.push_back(static_cast<int>(seen_by_holder->tick) -
+                               static_cast<int>(seen_by_peeker->tick));
+    }
+    return result;
+}
+
+}  // namespace
+
+TEST_CASE("each screen records at most one first sight per round, in duel arenas only") {
+    for (const methods::Method method : kMethods) {
+        for (const sim::Arena arena : kDuelArenas) {
+            const std::string method_name(methods::name(method));
+            CAPTURE(method_name);
+            CAPTURE(static_cast<int>(arena));
+            methods::Session game(round_trip(200), 1, duel(method, arena));
+            play_duel(game, 1);
+            const bool duel_arena = arena != sim::Arena::kWalls;
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const auto& events = game.metrics(player).sight_events;
+                CHECK(events.empty() == !duel_arena);
+                for (std::size_t i = 1; i < events.size(); ++i) {
+                    CHECK(events[i - 1].round < events[i].round);
+                    CHECK(events[i - 1].tick < events[i].tick);
+                }
+            }
+            CHECK(game.true_sights().empty() == !duel_arena);
+        }
+    }
+}
+
+TEST_CASE("with rollback on a perfect network, both screens see each other when the game does") {
+    for (const int delay : {0, 2}) {
+        CAPTURE(delay);
+        methods::Settings settings = duel(methods::Method::kRollback, sim::Arena::kPeek);
+        settings.input_delay_ticks = delay;
+        methods::Session game(net::Conditions{}, 1, settings);
+        play_duel(game, 1);
+        const PeekAdvantages advantages = peek_advantages(game);
+        REQUIRE(advantages.ticks.size() > 50);
+        for (const int ticks : advantages.ticks) {
+            CHECK(ticks == 0);
+        }
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            for (const auto& event : game.metrics(player).sight_events) {
+                const auto truth = std::ranges::find(game.true_sights(), event.round,
+                                                     &methods::PlayerMetrics::SightEvent::round);
+                REQUIRE(truth != game.true_sights().end());
+                CHECK(truth->tick == event.tick);
+            }
+        }
+    }
+}
+
+TEST_CASE("with naive on a perfect network, both screens show the same moment") {
+    methods::Session game(net::Conditions{}, 1, duel(methods::Method::kNaive, sim::Arena::kPeek));
+    play_duel(game, 1);
+    const PeekAdvantages advantages = peek_advantages(game);
+    REQUIRE(advantages.ticks.size() > 50);
+    for (const int ticks : advantages.ticks) {
+        CHECK(ticks == 0);
+    }
+}
+
+TEST_CASE("with prediction on a perfect network, buffer and interpolation each add a tick") {
+    // With neither, the holder's screen shows the peeker's move at the tick
+    // the peeker's own screen does: on a perfect network nothing else delays it.
+    for (const auto [buffer, interpolation] : {std::pair{0, 0}, {2, 0}, {0, 3}, {2, 3}}) {
+        CAPTURE(buffer);
+        CAPTURE(interpolation);
+        methods::Settings settings = duel(methods::Method::kPrediction, sim::Arena::kPeek);
+        settings.buffer_ticks = buffer;
+        settings.interpolation_ticks = interpolation;
+        methods::Session game(net::Conditions{}, 1, settings);
+        play_duel(game, 1);
+        const PeekAdvantages advantages = peek_advantages(game);
+        REQUIRE(advantages.ticks.size() > 50);
+        for (const int ticks : advantages.ticks) {
+            CHECK(ticks == buffer + interpolation);
         }
     }
 }

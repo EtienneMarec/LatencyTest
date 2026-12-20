@@ -37,6 +37,11 @@ double distance_in_pixels(sim::Vec2 a, sim::Vec2 b) {
     return std::sqrt(dx * dx + dy * dy) / sim::kUnitsPerPixel;
 }
 
+// The arenas where one player moves and the other holds.
+bool duel_arena(sim::Arena arena) {
+    return arena == sim::Arena::kPeek || arena == sim::Arena::kCrossing;
+}
+
 }  // namespace
 
 Session::Session(const net::Conditions& conditions, std::uint64_t seed, const Settings& settings)
@@ -361,6 +366,15 @@ void Session::measure_screen(int viewer) {
         }
     }
 
+    // The first clear line of this round on this screen.
+    if (duel_arena(after.rules.arena) && now.rounds[viewer] == now.rounds[opponent] &&
+        player.sight_round != now.own_round &&
+        sim::clear_line(after.players[viewer].position, after.players[opponent].position,
+                        after.rules.arena)) {
+        player.sight_round = now.own_round;
+        metrics.sight_events.push_back({.round = now.own_round, .tick = elapsed_ticks_});
+    }
+
     player.last_screen = now;
     player.last_times_hit = now.times_hit;
     player.hidden_ticks = sim::hidden(after.players[opponent].position, after.players[viewer].position,
@@ -419,6 +433,12 @@ void Session::judge_real_tick(const sim::State& before, const sim::State& after,
                                                                  : kBothElsewhere;
             ++metrics.refused_by_cause[cause];
         }
+    }
+    const bool first_sight = true_sights_.empty() || true_sights_.back().round != after.round;
+    if (duel_arena(arena) && first_sight &&
+        sim::clear_line(after.players[0].position, after.players[1].position, arena)) {
+        true_sights_.push_back(
+            {.round = after.round, .tick = rollback() ? after.tick : elapsed_ticks_});
     }
     if (after.round != before.round) {
         const int mover = sim::mover(arena, before.round);

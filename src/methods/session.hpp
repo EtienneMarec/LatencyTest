@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "methods/client.hpp"
@@ -94,6 +95,18 @@ struct PlayerMetrics {
     std::vector<ShotEvent> shot_events;
     std::vector<HitTakenEvent> hit_taken_events;
 
+    // In the duel arenas (peek, crossing): for each round, the first tick
+    // this player's screen showed a clear line between the two players, the
+    // test the duelist bots react to. Counted only once both circles shown
+    // come from the same round: at a round start, a screen can still show the
+    // opponent where they were in the round before. A round this screen never
+    // saw the opponent in has no event.
+    struct SightEvent {
+        std::uint16_t round = 0;  // The round counter of the screen's own circle.
+        std::uint32_t tick = 0;   // The session's tick.
+    };
+    std::vector<SightEvent> sight_events;
+
     // Rounds of the real game by this player's role (sim::mover): [0] moving,
     // [1] holding. In arenas without roles, player 0 counts as moving.
     std::array<int, 2> rounds{};
@@ -161,6 +174,13 @@ public:
         return peers_[player] ? peers_[player]->screen() : clients_[player]->screen();
     }
     [[nodiscard]] const PlayerMetrics& metrics(int player) const { return players_[player].metrics; }
+    // The same first sights in the real game, one per round of a duel arena.
+    // The tick is when that game tick is due: the session's tick the server
+    // played it at, or with rollback, the game tick itself (each peer plays
+    // game tick T at its own tick T).
+    [[nodiscard]] const std::vector<PlayerMetrics::SightEvent>& true_sights() const {
+        return true_sights_;
+    }
     [[nodiscard]] const ClientMetrics& client_metrics(int player) const {
         return peers_[player] ? peers_[player]->metrics() : clients_[player]->metrics();
     }
@@ -226,6 +246,8 @@ private:
         // What the screen showed at the end of each tick, the start at 0.
         std::vector<Frame> frames;
         int hidden_ticks = 0;  // Ticks this player has been hidden so far.
+        // The round of the last sight event recorded, if any.
+        std::optional<std::uint16_t> sight_round;
         PlayerMetrics metrics;
     };
 
@@ -258,6 +280,7 @@ private:
     std::array<net::SimulatedNetwork, sim::kPlayerCount> networks_;
     WorkClock clock_ = nullptr;
     std::array<std::vector<WorkSample>, sim::kPlayerCount + 1> work_;
+    std::vector<PlayerMetrics::SightEvent> true_sights_;
 };
 
 }  // namespace methods
