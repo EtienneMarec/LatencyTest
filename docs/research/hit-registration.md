@@ -148,12 +148,13 @@ user asked about.
 
 ## What the measures showed
 
-What steps 9 to 11 measured, set against each claim above. The duels are
+What steps 9 to 13 measured, set against each claim above. The duels are
 played by bots in three arenas (`peek`: one player peeks a corner, the other
 holds still; `crossing`: one runs between two walls, the other holds; `walls`:
 both hunt), with prediction unless stated, at 5% loss, 8 seeds, both seat
 orders. The numbers come from the current data in `docs/data` (steps 9 to 11,
-printed by `scripts/hit_table.py` and `scripts/rule_table.py`) and, for the
+printed by `scripts/hit_table.py` and `scripts/rule_table.py`; step 13, the
+peeker's advantage in ms, printed by `scripts/peek_table.py`) and, for the
 duels at 0 ms, from the commands in the [journal](../journal.md) entry of step
 12, task 4. Some older journal entries give numbers from before the
 corrections of 2026-12-19; the data here is the current one. "Reasoning" marks
@@ -222,18 +223,26 @@ whether the game does.
   tested.
 - **Riot: the peeker gets about 71 to 141 ms more to react than the holder,
   and part of it is not ping: 128-tick servers and 144 frames per second cut
-  it [5]. Agrees in direction; the milliseconds cannot be tested.** With
-  prediction in `peek`, the holder won no round at all, at every pair of pings
-  and loss in the step 9 data (0 of 566 at 30/30, 0 of 1,134 at 30/200). Even
-  at a 0 ms round trip with no loss, the peeker won 543 of 568 rounds (96%, 8
-  seeds), against 274 of 552 (50%) with rollback, where both players see the
-  same delay: the server's 2-tick buffer and 3 ticks of interpolation alone
-  show the peeker to the holder late (reasoning: the holder sees them late,
-  and the bots react after 150 to 300 ms). The game runs at a fixed 60 ticks
-  per second with no frame rate, so Riot's numbers have no counterpart here.
+  it [5]. Agrees, measured in step 13.** In `peek`, the holder's screen first
+  shows the peeker this much later than the peeker's screen shows the holder
+  (median of every round, 5% loss): with prediction 116 ms at 30/30, 250 ms at
+  150/150 and 300 ms at 200/200; with rollback 0 ms at equal pings; with naive
+  0 ms. Prediction's advantage is the peeker's one way + the server's buffer
+  + the holder's one way + the interpolation, to within one tick; on a
+  perfect network it is exactly buffer + interpolation, 83 ms with the
+  defaults (2 and 3 ticks), and each tick of either adds 16.7 ms, as Riot's
+  point about tick rate says. The bots react after 150 to 300 ms: 50 ms of
+  advantage gives the peeker 80% of rounds (215/270), 116 ms all of them
+  (286/286). The game runs at a fixed 60 ticks per second with no frame rate,
+  so Riot's 128-tick and 144 fps figures have no counterpart here.
 - **Ubisoft: peeker's advantage depends on the victim's connection, not the
-  peeker's [12]. Cannot be told here.** The holder lost every round whichever
-  seat had the 30 ms ping: the measure saturates.
+  peeker's [12]. Differs under prediction, measured in step 13.** At 30 ms
+  peeker / 200 ms holder and at 200 ms peeker / 30 ms holder the advantage is
+  the same, 216 ms: each ping counts once. Under naive it is the victim's
+  connection that counts, but relative to the peeker's (+83 ms against a
+  200 ms holder, -83 ms for a 200 ms peeker). Under rollback the low-ping peer
+  is 33 ms behind either way, because time sync makes it wait (0 ms with time
+  sync off). Siege's own model (ghosts half a ping behind) was not built.
 - **Rollback: one truth, hits late or taken back (section 6). Agrees, with a
   cost not named above.** No hit was taken behind cover, and rounds stay even
   (576 and 586 of 1,103 in `peek` at 30/200). But 17 to 27% of what each
