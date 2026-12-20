@@ -43,7 +43,7 @@ At 150 ms round trip and 5% loss:
 | 8 | Showcase | |
 | 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 2 of the 200 ms player's 943 on-screen hits; prediction never hits a running target (97% refused at 30/30) and gives the peeker all 1,700 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
 | 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 411 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
-| 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | in progress. Done: a prediction bug behind step 10's 7% in `peek`, fixed and the data remade; a round start freeze for instant shots; the rule `claim`, tested by hand-made duels. Next: the server measures each round trip, then `threshold` |
+| 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | in progress. Done: a prediction bug behind step 10's 7% in `peek`, fixed and the data remade; a round start freeze for instant shots; the rule `claim`, tested by hand-made duels; the server measures each round trip (exact to the tick without jitter, 10 ticks for 150 ms at the target conditions), and the rule `threshold` compensates per player. Next: `per_shot` |
 
 ## Rules
 
@@ -137,7 +137,9 @@ can have their own round trip. `--grid` plays the 1,296 duels of step 9 (about
 against what the shooter saw; `--sweep` plays the 960 duels of step 10. With
 `--hit-rule claim`, the shooter's screen says hit or miss and the server checks
 a hit against its past (`--claim-tolerance <px>`); a player who just died
-still scores a hit claimed within `--trade-window <ms>` of their death:
+still scores a hit claimed within `--trade-window <ms>` of their death. With
+`--hit-rule threshold`, a player is compensated as under `rewind` while the
+round trip the server measures is at most `--rewind-threshold <ms>`:
 
 ```
 build/msvc/src/tools/Release/latency_hit_tool.exe --method prediction --arena crossing --rtt 30,200

@@ -308,6 +308,11 @@ columns of the CSV wait for task 5. See the journal.
 
 ### Task 3: the server measures each round trip; the rule `threshold`
 
+Done on 2026-12-20. As planned; the measure counts whole ticks, so 150 ms
+reads 10 and the 8-tick threshold compensates real round trips up to about
+130 ms. The measured round trip columns of the CSV wait for task 5. See the
+journal.
+
 - The input message carries, once, the newest server tick the client has
   received (u32). On receiving it, the server takes a sample: its current
   tick minus that tick. Each player's round trip is the median of their last

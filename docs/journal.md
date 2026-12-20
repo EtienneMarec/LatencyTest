@@ -1149,3 +1149,56 @@ So with the tolerance at 8 px, `claim` is close to "the shooter is always
 right" for an honest client, and the trade window is where its cost shows:
 a player who is already dead still scores. Task 5 puts numbers on both, per
 round trip pair.
+
+## 2026-12-20: step 11, task 3: measured round trips, and the rule `threshold`
+
+**The server measures each round trip.** Every input message now carries,
+once, the tick of the newest state the client has received
+(`InputMessage::server_tick`, protocol version 5, 4 more bytes). When the
+server receives it, it counts the ticks since it sent that state: one measure.
+Each state is measured once, from the first message that sends it back: a
+copy, a late packet, or the same old tick sent again after a newer state was
+lost would measure it again, later. A player's round trip is the median of
+their last 16 measures (the upper middle one), in whole ticks, kept in a
+fixed array; every measure is also kept in `ServerMetrics::round_trips` for
+the measures of task 5.
+
+**The rule `threshold`.** Under `--hit-rule threshold`, a player whose round
+trip is at most `--rewind-threshold` (default 140 ms, 8 ticks rounded down,
+the top of the 100 to 140 ms published for Rainbow Six Siege; not verified)
+has their shots judged as under `rewind`, with `--rewind-limit`; the others
+in the present. Before any measure, no one is compensated. The decision is
+per player, from the round trip; `rewind`'s limit decides per shot, from its
+depth.
+
+**Tests.**
+- Protocol: the new field survives a trip through bytes; sizes up by 4.
+- Server level, hand-made messages (`rewind_test.cpp`): players sending back
+  states 10 and 2 ticks late measure 10 and 2; when the first improves to 2,
+  8 new measures against 8 old still give 10 (upper middle), the 9th gives 2;
+  a state sent back twice, overtaken, or not yet sent is measured once or not
+  at all; with round trips of 2 and 10 ticks and a threshold of 8, both fire on
+  a screen 5 ticks old: the first is rewound 5 ticks, the second judged in the
+  present (under `rewind`, both are rewound); with no measure yet, no one is.
+- Match level (`hit_metrics_test.cpp`), naive and prediction, no jitter or
+  loss: 0, 30, 100, 200 and 300 ms measure exactly 0, 2, 6, 12 and 18 ticks,
+  every measure of the match. 30 ms reads 2 ticks (33 ms): a measure counts
+  whole ticks, so each half of the trip is rounded up to the next tick.
+- At the target conditions (150 ms, 10 ms jitter, 5% loss, 1% copies, 1% held
+  back), prediction, 4 seeds of 600 ticks: about 455 measures each (the lost
+  states and lost inputs are the rest), median 10 ticks every time, from 8 to
+  11 or 12. 10, not 9: 75 ms each way is 4.5 ticks, rounded up to 5. So the
+  rounding moves the threshold: with 8 ticks, a real round trip up to about
+  130 ms is compensated (4 ticks each way), 140 ms is not (5 each way, 10).
+- At 30/200 ms, both ways round, `threshold` with a 500 ms rewind limit, the
+  three duel arenas: the 200 ms player's shots are never rewound (68 shots in
+  `peek`, 55 in `crossing`, 21 in `walls`), though a 500 ms limit would cover
+  them; the 30 ms player's are, all of them (74 of 74, 1 of 1, 77 of 77). In
+  `crossing` the 30 ms player shot once: the 200 ms holder never hits the
+  runner, and the match stays in its first round, as in step 9.
+
+**Nothing else moved.** `step7-grid.csv` (SHA-256 starting 5a2618c4656203ec),
+`step9-hits.csv` (4908147cd8e5c94d) and `step10-rewind.csv` (fb209234e1fcad2d)
+are remade identical in the four builds: the default rule is still `present`,
+and no simulated loss depends on a packet's size. The UDP proof plays
+rollback, whose messages did not change; it was not run again.
