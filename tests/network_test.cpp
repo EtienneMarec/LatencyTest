@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstdint>
 #include <set>
@@ -220,4 +221,106 @@ TEST_CASE("with no latency, an impaired transport sends at once") {
     CHECK(wire.receive() == Packet{4, 2});
     impaired.send(std::vector<std::uint8_t>{5});
     CHECK(impaired.receive() == Packet{5});  // Receiving reads the wire.
+}
+
+namespace {
+
+// The fate of `count` packets sent through one direction with no latency or
+// jitter: true for each packet lost. Fast enough for a million packets.
+std::vector<bool> losses(const Conditions& conditions, std::uint64_t seed, int count) {
+    Impairment impairment(conditions, seed);
+    std::vector<bool> lost_packets;
+    lost_packets.reserve(static_cast<std::size_t>(count));
+    const std::vector<std::uint8_t> bytes{1};
+    for (int i = 0; i < count; ++i) {
+        const Time now{16'000 * std::int64_t{i}};
+        impairment.send(now, bytes);
+        bool arrived = false;
+        while (impairment.take_due(now)) {
+            arrived = true;
+        }
+        lost_packets.push_back(!arrived);
+    }
+    return lost_packets;
+}
+
+}  // namespace
+
+TEST_CASE("losses in bursts keep the share lost, and last as long as asked") {
+    for (const int burst : {2, 4, 8}) {
+        CAPTURE(burst);
+        const std::vector<bool> lost_packets = losses({.loss_percent = 5, .burst_packets = burst}, 7,
+                                                      1'000'000);
+        int lost_count = 0;
+        int runs = 0;
+        for (std::size_t i = 0; i < lost_packets.size(); ++i) {
+            if (lost_packets[i]) {
+                ++lost_count;
+                if (i == 0 || !lost_packets[i - 1]) {
+                    ++runs;
+                }
+            }
+        }
+        const double share = 100.0 * lost_count / 1'000'000.0;
+        const double mean_run = static_cast<double>(lost_count) / runs;
+        CHECK(std::abs(share - 5.0) < 0.2);
+        CHECK(std::abs(mean_run - burst) < 0.2);
+    }
+}
+
+TEST_CASE("without bursts, losses stay independent") {
+    const std::vector<bool> lost_packets = losses({.loss_percent = 5}, 7, 1'000'000);
+    int lost_count = 0;
+    int runs = 0;
+    for (std::size_t i = 0; i < lost_packets.size(); ++i) {
+        if (lost_packets[i]) {
+            ++lost_count;
+            runs += (i == 0 || !lost_packets[i - 1]) ? 1 : 0;
+        }
+    }
+    // A run of independent losses lasts 1 / (1 - 5%) = 1.05 packets on average.
+    CHECK(std::abs(static_cast<double>(lost_count) / runs - 1.0 / 0.95) < 0.02);
+}
+
+TEST_CASE("bursts change which packets are lost, not when the others arrive") {
+    Conditions bursty = kTarget;
+    bursty.burst_packets = 4;
+    const Trace plain = send_numbered(kTarget, 42, 5000);
+    const Trace with_bursts = send_numbered(bursty, 42, 5000);
+    const auto lost_plain = lost(plain, 5000);
+    const auto lost_bursty = lost(with_bursts, 5000);
+    CHECK(lost_plain != lost_bursty);
+    // Every packet both let through arrives at the same time, copies included.
+    const auto kept = [](const Trace& trace, const std::set<std::uint32_t>& lost_other) {
+        Trace result;
+        for (const auto& entry : trace) {
+            if (!lost_other.contains(entry.second)) {
+                result.push_back(entry);
+            }
+        }
+        return result;
+    };
+    const Trace both_plain = kept(plain, lost_bursty);
+    CHECK(both_plain.size() > 4000);
+    CHECK(both_plain == kept(with_bursts, lost_plain));
+}
+
+TEST_CASE("with bursts, changing the latency does not change which packets are lost") {
+    Conditions bursty = kTarget;
+    bursty.burst_packets = 4;
+    Conditions slower = bursty;
+    slower.latency = 125ms;
+    slower.jitter = 30ms;
+
+    const auto expected = lost(send_numbered(bursty, 42, 2000), 2000);
+    CHECK_FALSE(expected.empty());
+    CHECK(expected == lost(send_numbered(slower, 42, 2000), 2000));
+}
+
+TEST_CASE("a burst length of 1 is the independent loss") {
+    Conditions one = kTarget;
+    one.burst_packets = 1;
+    CHECK(one == kTarget);
+    const std::set<std::uint32_t> recorded{12, 17, 19, 35, 68, 80, 187, 197};
+    CHECK(lost(send_numbered(one, 42, 200), 200) == recorded);
 }

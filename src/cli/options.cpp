@@ -55,6 +55,9 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             each(100, [](net::Conditions& c, int percent) { c.duplicate_percent = percent; });
         } else if (name == "--reorder") {
             each(100, [](net::Conditions& c, int percent) { c.reorder_percent = percent; });
+        } else if (name == "--burst") {
+            each(100, [](net::Conditions& c, int packets) { c.burst_packets = packets; });
+            ok = ok && values[0] >= 1 && values[1] >= 1;
         } else if (name == "--seed") {
             ok = parse(text, UINT64_MAX, options.seed);
         } else if (name == "--buffer") {

@@ -19,13 +19,14 @@ struct Options {
 };
 
 inline constexpr const char* kUsage =
-    "options, with their default (the five network options take one value for\n"
+    "options, with their default (the six network options take one value for\n"
     "both players, or two separated by a comma, player 1's first: --rtt 30,200):\n"
     "  --rtt 150        round trip in ms, split evenly between both directions\n"
     "  --jitter 10      each packet takes up to this many ms more or less\n"
     "  --loss 5         percentage of packets lost\n"
     "  --duplicate 1    percentage of packets received twice\n"
     "  --reorder 1      percentage of packets held back 50 ms\n"
+    "  --burst 1        mean run of lost packets, 1 to 100 (1: each lost on its own)\n"
     "  --seed 1         same seed, same luck\n"
     "  --buffer 2       ticks the server keeps inputs before playing them\n"
     "  --method prediction  naive, prediction or rollback\n"
@@ -51,8 +52,7 @@ inline constexpr const char* kUsage =
 // Whether both players have the same network.
 [[nodiscard]] inline bool same_network(const Options& options) {
     const auto& [a, b] = options.conditions;
-    return a.latency == b.latency && a.jitter == b.jitter && a.loss_percent == b.loss_percent &&
-           a.duplicate_percent == b.duplicate_percent && a.reorder_percent == b.reorder_percent;
+    return a == b;
 }
 
 // Reads "--name value" pairs. Returns nothing if any of them is wrong.

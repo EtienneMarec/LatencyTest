@@ -10,6 +10,12 @@ bool happens(util::Random& random, int percent) {
     return random.below(100) < percent;
 }
 
+constexpr int kMillion = 1'000'000;
+
+// The second generator's seed: a fixed change of the first one's, so that the
+// two never draw the same numbers.
+constexpr std::uint64_t kExtraSeed = 0x6A09E667F3BCC909U;
+
 // Uniform between -jitter and +jitter.
 Time draw_jitter(util::Random& random, Time jitter) {
     return Time{random.below(static_cast<int>(2 * jitter.count() + 1))} - jitter;
@@ -18,17 +24,37 @@ Time draw_jitter(util::Random& random, Time jitter) {
 }  // namespace
 
 Impairment::Impairment(const Conditions& conditions, std::uint64_t seed)
-    : conditions_(conditions), random_(seed) {}
+    : conditions_(conditions), random_(seed), extra_random_(seed ^ kExtraSeed) {
+    // Two states, good and bad. A bad stretch ends with chance 1 / burst at
+    // each packet, so it lasts `burst` packets on average. In the long run the
+    // share of packets in the bad state is start / (start + end); setting it
+    // to loss gives start = end * loss / (1 - loss).
+    const std::int64_t burst = std::max(conditions.burst_packets, 1);
+    const std::int64_t loss = std::clamp(conditions.loss_percent, 0, 100);
+    burst_end_ = loss == 100 ? 0 : static_cast<int>(kMillion / burst);
+    burst_start_ = loss == 100 ? kMillion
+                               : static_cast<int>(std::min<std::int64_t>(
+                                     kMillion, (kMillion * loss + burst * (100 - loss) / 2) /
+                                                   (burst * (100 - loss))));
+}
+
+bool Impairment::next_in_burst() {
+    const int draw = extra_random_.below(kMillion);
+    in_burst_ = in_burst_ ? draw >= burst_end_ : draw < burst_start_;
+    return in_burst_;
+}
 
 void Impairment::send(Time now, std::span<const std::uint8_t> bytes) {
     // Always five draws per packet, even when some are not used. The fate of
     // packet N then depends on the seed and N only: changing the latency, or
     // what happened to earlier packets, does not shift the luck of later ones.
-    const bool is_lost = happens(random_, conditions_.loss_percent);
+    const bool independent_loss = happens(random_, conditions_.loss_percent);
     const bool is_duplicated = happens(random_, conditions_.duplicate_percent);
     const bool is_held_back = happens(random_, conditions_.reorder_percent);
     const Time jitter = draw_jitter(random_, conditions_.jitter);
     const Time copy_jitter = draw_jitter(random_, conditions_.jitter);
+    // In bursts, the loss comes from the second generator instead.
+    const bool is_lost = conditions_.burst_packets > 1 ? next_in_burst() : independent_loss;
 
     ++stats_.sent;
     if (is_lost) {

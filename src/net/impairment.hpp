@@ -21,6 +21,13 @@ struct Conditions {
     int loss_percent = 0;
     int duplicate_percent = 0;
     int reorder_percent = 0;  // Packets held back long enough to be overtaken.
+    // The mean length of a run of lost packets. 1: each packet is lost on its
+    // own. Above 1: the network is either good (nothing lost) or bad
+    // (everything lost), and switches so that the share lost is still
+    // loss_percent and a bad stretch lasts this many packets on average.
+    int burst_packets = 1;
+
+    bool operator==(const Conditions&) const = default;
 };
 
 // What this project aims for: 150 ms round trip and 5% loss. The other three are
@@ -57,8 +64,18 @@ public:
     [[nodiscard]] const Stats& stats() const { return stats_; }
 
 private:
+    // Whether the next packet is lost, when losses come in bursts.
+    bool next_in_burst();
+
     Conditions conditions_;
     util::Random random_;
+    // Draws for features that today's settings leave off, so that turning
+    // one on leaves the five draws of every packet where they were.
+    util::Random extra_random_;
+    // Chances, in millionths, to start a burst at a packet and to end one.
+    int burst_start_ = 0;
+    int burst_end_ = 0;
+    bool in_burst_ = false;
     Stats stats_;
     std::multimap<Time, Packet> in_flight_;  // By arrival time.
 };
