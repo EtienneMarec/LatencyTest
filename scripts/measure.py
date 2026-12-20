@@ -14,6 +14,10 @@ change from run to run), and docs/media/step7-*.png.
 Step 10: plays the rewind sweep (prediction, rule present then rewind with
 limits from 0 to 1,000 ms) into docs/data/step10-rewind.csv (the same bytes
 every run) and draws docs/media/step10-rewind.png.
+
+Step 11: plays every method and hit rule into docs/data/step11-rules.csv, and
+claim by trade window into docs/data/step11-trades.csv (the same bytes every
+run); scripts/rule_table.py prints the tables from them.
 """
 
 import argparse
@@ -34,6 +38,8 @@ GRID = DATA / "step7-grid.csv"
 TIMING = DATA / "step7-timing.csv"
 ROLLBACK_COST = DATA / "step7-rollback-cost.csv"
 REWIND = DATA / "step10-rewind.csv"
+RULES = DATA / "step11-rules.csv"
+TRADES = DATA / "step11-trades.csv"
 
 METHODS = ["naive", "prediction", "rollback"]
 LABELS = {"naive": "Naive", "prediction": "Prediction", "rollback": "Rollback"}
@@ -63,6 +69,8 @@ def measure():
     run([TOOLS / "latency_delay_tool.exe", "--grid", "--timing", TIMING], GRID)
     run([TOOLS / "latency_bench.exe"], ROLLBACK_COST)
     run([TOOLS / "latency_hit_tool.exe", "--sweep"], REWIND)
+    run([TOOLS / "latency_hit_tool.exe", "--rules"], RULES)
+    run([TOOLS / "latency_hit_tool.exe", "--trades"], TRADES)
 
 
 def read(path):
