@@ -33,6 +33,10 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Build: `cmake --build --preset msvc-debug` (or `msvc-release`, `clang-cl-debug`, `clang-cl-release`)
 - Test: `ctest --preset msvc-debug` (same names); all four must pass
 - Window check: `latency_app --smoke out.png` plays 240 bot ticks, saves the last frame, exits
+- Duel in the window: `latency_app --duel [--frames <dir> --from <tick> --ticks <n>] [options]`
+  plays latency_hit_tool's match; images are named by tick, as `--hits` numbers events. The
+  window's options come before the network options. The step 12 video's commands are in the
+  journal (step 12, task 3)
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
   step10-rewind.csv, step11-*.csv and their charts; step7-grid.csv, step10-rewind.csv and
