@@ -14,8 +14,17 @@
 // With --sweep, plays prediction under the rule present, then rewind with the
 // limit at 0, 50, 100, 150, 200, 300, 500, 800 and 1,000 ms, at the round trip
 // pairs 30/200 and 100/200 both ways round, the arenas peek, crossing and
-// walls, 5% loss, seeds 1 to 8. Its rows, and those of a single match, add the
-// rule's columns to those of --grid.
+// walls, 5% loss, seeds 1 to 8. Its rows add the rule's columns to those of
+// --grid.
+//
+// With --rules, plays naive; prediction under present, rewind at 200 and
+// 1,000 ms, claim, threshold and per_shot (both rewinding up to 1,000 ms, so
+// that only their own test cuts); and rollback. At the round trip pairs 30/30,
+// 30/200 and 100/200, the last two both ways round, the arenas peek, crossing
+// and walls, 5% loss, seeds 1 to 8. With --trades, plays claim with the trade
+// window at 0, 75, 150, 300 and 800 ms, at 30/200 both ways round, the same
+// arenas, loss and seeds. Their rows, and those of a single match, add to
+// --sweep's columns the measured round trip and what each rule's server did.
 //
 // The weapon is always the instant shot: slow bullets have no shot to judge.
 // The bots draw their reaction times and aim errors from the match seed.
@@ -66,7 +75,10 @@ std::array<double, 2> median_and_max_ms(std::vector<int> ticks) {
     return {tick_ms(ticks[(ticks.size() - 1) / 2]), tick_ms(ticks.back())};
 }
 
-void play(const cli::Options& options, bool rule_columns) {
+// Which columns a row has: --grid's, --sweep's, or all.
+enum class Columns { kGrid, kRule, kAll };
+
+void play(const cli::Options& options, Columns columns) {
     methods::Settings settings = options.settings;
     settings.rules.weapon = sim::Weapon::kHitscan;
     methods::Session game(options.conditions, options.seed, settings);
@@ -91,15 +103,34 @@ void play(const cli::Options& options, bool rule_columns) {
                     m.hits_taken, m.hits_behind_cover, cover_median, cover_max, m.rounds[0],
                     m.rounds_won[0], m.rounds[1], m.rounds_won[1],
                     game.true_state().players[player].score);
-        if (rule_columns) {
+        const methods::HitRule rule = settings.hit_rule;
+        if (columns != Columns::kGrid) {
             const auto [rewind_median, rewind_max] = median_and_max_ms(m.rewind_ticks);
-            const bool rewind = settings.hit_rule == methods::HitRule::kRewind;
+            const bool rewind = rule == methods::HitRule::kRewind ||
+                                rule == methods::HitRule::kThreshold ||
+                                rule == methods::HitRule::kPerShot;
             std::printf(",%s,%s,%d,%.0f,%.0f,%d", rule_name(settings.hit_rule),
                         rewind ? std::to_string(static_cast<int>(
                                      tick_ms(settings.rewind_limit_ticks))).c_str()
                                : "",
                         m.shots_rewound, rewind_median, rewind_max,
                         game.server_metrics(player).dropped_shots);
+        }
+        if (columns == Columns::kAll) {
+            const methods::ServerMetrics& server = game.server_metrics(player);
+            const auto [round_trip, round_trip_max] = median_and_max_ms(server.round_trips);
+            std::vector<int> gaps = server.claim_gaps;
+            std::ranges::sort(gaps);
+            const bool claim = rule == methods::HitRule::kClaim;
+            const auto ms = [](int ticks) { return std::to_string(static_cast<int>(tick_ms(ticks))); };
+            std::printf(",%s,%s,%d,%d,%d,%d,%d,%d,%d,%s",
+                        server.round_trips.empty() ? "" : std::to_string(static_cast<int>(round_trip)).c_str(),
+                        rule == methods::HitRule::kThreshold ? ms(settings.rewind_threshold_ticks).c_str() : "",
+                        server.shots_cover_refused, server.claims_refused[methods::kTooOld],
+                        server.claims_refused[methods::kTooFar],
+                        server.claims_refused[methods::kBlocked], server.trades,
+                        gaps.empty() ? 0 : gaps[(gaps.size() - 1) / 2], gaps.empty() ? 0 : gaps.back(),
+                        claim ? ms(settings.claim.trade_window_ticks).c_str() : "");
         }
         std::printf("\n");
     }
@@ -110,26 +141,29 @@ void play(const cli::Options& options, bool rule_columns) {
 int main(int argc, char** argv) {
     std::span<const char* const> arguments(argv, static_cast<std::size_t>(argc));
     arguments = arguments.subspan(1);
-    bool grid = false;
-    bool sweep = false;
-    if (!arguments.empty() && std::string_view(arguments[0]) == "--grid") {
-        grid = true;
-        arguments = arguments.subspan(1);
-    } else if (!arguments.empty() && std::string_view(arguments[0]) == "--sweep") {
-        sweep = true;
+    const std::string_view mode = arguments.empty() ? "" : arguments[0];
+    const bool grid = mode == "--grid";
+    const bool sweep = mode == "--sweep";
+    const bool rules = mode == "--rules";
+    const bool trades = mode == "--trades";
+    if (grid || sweep || rules || trades) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options) {
         std::fprintf(stderr,
-                     "usage: latency_hit_tool [--grid | --sweep] [options]\n"
+                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades] [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
                      "          trip pairs both ways round, losses of 0 and 5%%, seeds 1 to 8 (--method,\n"
                      "          --arena, --rtt, --loss and --seed are then ignored)\n"
                      "  --sweep prediction, present then rewind from 0 to 1,000 ms, 30/200 and\n"
                      "          100/200 both ways round, peek, crossing and walls, 5%% loss,\n"
-                     "          seeds 1 to 8 (the same options are then ignored)\n%s",
+                     "          seeds 1 to 8 (the same options are then ignored)\n"
+                     "  --rules every method and hit rule, 30/30, 30/200 and 100/200 both ways\n"
+                     "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n"
+                     "  --trades claim with trade windows from 0 to 800 ms, 30/200 both ways\n"
+                     "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n%s",
                      cli::kUsage);
         return 2;
     }
@@ -137,10 +171,80 @@ int main(int argc, char** argv) {
     std::printf("method,arena,rtt_ms,opp_rtt_ms,loss_percent,seed,player,shots,shots_hit,"
                 "shots_seen_hit,seen_refused,unseen_given,shots_unjudged,hits_taken,"
                 "hits_behind_cover,cover_median_ms,cover_max_ms,rounds_moving,won_moving,"
-                "rounds_holding,won_holding,score%s\n",
+                "rounds_holding,won_holding,score%s%s\n",
                 grid ? ""
                      : ",hit_rule,rewind_limit_ms,shots_rewound,rewind_median_ms,rewind_max_ms,"
-                       "shots_dropped");
+                       "shots_dropped",
+                grid || sweep ? ""
+                              : ",rtt_measured_ms,threshold_ms,shots_cover_refused,claims_too_old,"
+                                "claims_too_far,claims_blocked,trades,claim_gap_median_px,"
+                                "claim_gap_max_px,trade_window_ms");
+    constexpr sim::Arena kDuelArenas[] = {sim::Arena::kPeek, sim::Arena::kCrossing,
+                                          sim::Arena::kWalls};
+    // One cell of --rules or --trades: 5% loss for both players.
+    const auto cell_of = [&](methods::Method method, sim::Arena arena, std::array<int, 2> pair,
+                             std::uint64_t seed) {
+        cli::Options cell = *options;
+        cell.settings.method = method;
+        cell.settings.rules.arena = arena;
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            cell.conditions[player].loss_percent = 5;
+            cell.conditions[player].latency = std::chrono::microseconds(pair[player] * 500);
+        }
+        cell.seed = seed;
+        return cell;
+    };
+    if (rules) {
+        struct Rule {
+            methods::Method method;
+            methods::HitRule rule;
+            int limit_ms;
+        };
+        using methods::HitRule;
+        using methods::Method;
+        constexpr Rule kRules[] = {
+            {Method::kNaive, HitRule::kPresent, 0},
+            {Method::kPrediction, HitRule::kPresent, 0},
+            {Method::kPrediction, HitRule::kRewind, 200},
+            {Method::kPrediction, HitRule::kRewind, 1'000},
+            {Method::kPrediction, HitRule::kClaim, 0},
+            {Method::kPrediction, HitRule::kThreshold, 1'000},
+            {Method::kPrediction, HitRule::kPerShot, 1'000},
+            {Method::kRollback, HitRule::kPresent, 0},
+        };
+        constexpr std::array<int, 2> kRoundTrips[] = {
+            {30, 30}, {30, 200}, {200, 30}, {100, 200}, {200, 100}};
+        for (const sim::Arena arena : kDuelArenas) {
+            for (const auto& pair : kRoundTrips) {
+                for (const Rule& rule : kRules) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = cell_of(rule.method, arena, pair, seed);
+                        cell.settings.hit_rule = rule.rule;
+                        cell.settings.rewind_limit_ticks = rule.limit_ms * sim::kTicksPerSecond / 1000;
+                        play(cell, Columns::kAll);
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    if (trades) {
+        constexpr std::array<int, 2> kRoundTrips[] = {{30, 200}, {200, 30}};
+        constexpr int kWindows[] = {0, 75, 150, 300, 800};
+        for (const sim::Arena arena : kDuelArenas) {
+            for (const auto& pair : kRoundTrips) {
+                for (const int window : kWindows) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = cell_of(methods::Method::kPrediction, arena, pair, seed);
+                        cell.settings.hit_rule = methods::HitRule::kClaim;
+                        cell.settings.claim.trade_window_ticks = window * sim::kTicksPerSecond / 1000;
+                        play(cell, Columns::kAll);
+                    }
+                }
+            }
+        }
+        return 0;
+    }
     if (sweep) {
         constexpr sim::Arena kArenas[] = {sim::Arena::kPeek, sim::Arena::kCrossing,
                                           sim::Arena::kWalls};
@@ -164,7 +268,7 @@ int main(int argc, char** argv) {
                                 std::chrono::microseconds(pair[player] * 500);
                         }
                         cell.seed = seed;
-                        play(cell, true);
+                        play(cell, Columns::kRule);
                     }
                 }
             }
@@ -172,7 +276,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!grid) {
-        play(*options, true);
+        play(*options, Columns::kAll);
         return 0;
     }
     constexpr methods::Method kMethods[] = {methods::Method::kNaive, methods::Method::kPrediction,
@@ -196,7 +300,7 @@ int main(int argc, char** argv) {
                                 std::chrono::microseconds(pair[player] * 500);
                         }
                         cell.seed = seed;
-                        play(cell, false);
+                        play(cell, Columns::kGrid);
                     }
                 }
             }
