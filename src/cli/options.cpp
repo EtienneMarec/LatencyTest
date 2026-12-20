@@ -89,10 +89,11 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
                 }
             }
         } else if (name == "--hit-rule") {
-            ok = text == "present" || text == "rewind" || text == "claim";
-            options.settings.hit_rule = text == "rewind"  ? methods::HitRule::kRewind
-                                        : text == "claim" ? methods::HitRule::kClaim
-                                                          : methods::HitRule::kPresent;
+            ok = text == "present" || text == "rewind" || text == "claim" || text == "threshold";
+            options.settings.hit_rule = text == "rewind"      ? methods::HitRule::kRewind
+                                        : text == "claim"     ? methods::HitRule::kClaim
+                                        : text == "threshold" ? methods::HitRule::kThreshold
+                                                              : methods::HitRule::kPresent;
         } else if (name == "--claim-tolerance") {
             ok = parse(text, 960, options.settings.claim.tolerance_px);
         } else if (name == "--trade-window") {
@@ -107,6 +108,10 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             int ms = 0;
             ok = parse(text, kMaxMs, ms);
             options.settings.rewind_limit_ticks = ms * sim::kTicksPerSecond / 1000;
+        } else if (name == "--rewind-threshold") {
+            int ms = 0;
+            ok = parse(text, kMaxMilliseconds, ms);
+            options.settings.rewind_threshold_ticks = ms * sim::kTicksPerSecond / 1000;
         } else if (name == "--bullets") {
             ok = text == "own" || text == "all";
             options.settings.bullets =

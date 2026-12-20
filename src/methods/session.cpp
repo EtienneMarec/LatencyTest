@@ -69,7 +69,7 @@ Session::Session(const PlayerConditions& conditions, util::Random seeds, const S
     : settings_(settings),
       server_(settings.buffer_ticks, settings.rules,
               settings.method == Method::kPrediction ? settings.hit_rule : HitRule::kPresent,
-              settings.rewind_limit_ticks, settings.claim),
+              settings.rewind_limit_ticks, settings.claim, settings.rewind_threshold_ticks),
       clients_{make_client(0, settings), make_client(1, settings)},
       peers_{make_peer(0, settings), make_peer(1, settings)},
       reference_(sim::initial_state(settings.rules)),
@@ -213,6 +213,10 @@ void Session::receive_states(int player) {
     net::Transport& endpoint = networks_[player].endpoint(kClient);
     while (const auto packet = endpoint.receive()) {
         if (auto message = protocol::decode_state(*packet)) {
+            // Sent back with the next keys, for the server to measure the
+            // round trip.
+            players_[player].sent.server_tick =
+                std::max(players_[player].sent.server_tick, message->state.tick);
             received.push_back(*message);
         }
     }

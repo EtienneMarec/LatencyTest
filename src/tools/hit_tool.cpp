@@ -50,9 +50,10 @@ double tick_ms(double ticks) {
 }
 
 const char* rule_name(methods::HitRule rule) {
-    return rule == methods::HitRule::kRewind ? "rewind"
-           : rule == methods::HitRule::kClaim ? "claim"
-                                              : "present";
+    return rule == methods::HitRule::kRewind      ? "rewind"
+           : rule == methods::HitRule::kClaim     ? "claim"
+           : rule == methods::HitRule::kThreshold ? "threshold"
+                                                  : "present";
 }
 
 // Median and maximum, in ms, of a list of ticks; 0 if empty.

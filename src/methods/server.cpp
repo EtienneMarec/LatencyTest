@@ -1,13 +1,16 @@
 #include "methods/server.hpp"
 
+#include <algorithm>
+
 namespace methods {
 
 Server::Server(int buffer_ticks, sim::Rules rules, HitRule hit_rule, int rewind_limit_ticks,
-               ClaimRule claim)
+               ClaimRule claim, int rewind_threshold_ticks)
     : buffer_ticks_(buffer_ticks),
       hit_rule_(hit_rule),
       rewind_limit_ticks_(rewind_limit_ticks),
       claim_(claim),
+      rewind_threshold_ticks_(rewind_threshold_ticks),
       state_(sim::initial_state(rules)) {
     history_[0] = state_;
 }
@@ -19,6 +22,16 @@ void Server::receive(int player, const protocol::InputMessage& message) {
         // The first input received sets the pace for the whole match: the
         // newest input it holds will be played buffer_ticks from now.
         queue.next = newest - buffer_ticks_;
+    }
+    // The round trip. Each state is measured once, from the first keys that
+    // say it arrived: a copy or a late packet would measure it again, later,
+    // and after a lost state the client keeps sending back an older one.
+    if (message.server_tick > queue.echoed && message.server_tick <= state_.tick) {
+        queue.echoed = message.server_tick;
+        const int sample = static_cast<int>(state_.tick - message.server_tick);
+        queue.samples[queue.sample_count % kRoundTripSamples] = sample;
+        ++queue.sample_count;
+        queue.metrics.round_trips.push_back(sample);
     }
     for (int i = 0; i < message.count; ++i) {
         const std::int64_t tick = newest - i;
@@ -57,19 +70,31 @@ sim::PlayerInput Server::take(int player) {
     return taken.input;
 }
 
+std::optional<int> Server::round_trip(int player) const {
+    const Queue& queue = queues_[player];
+    const int count = std::min(queue.sample_count, kRoundTripSamples);
+    if (count == 0) {
+        return std::nullopt;
+    }
+    std::array<int, kRoundTripSamples> sorted = queue.samples;
+    std::sort(sorted.begin(), sorted.begin() + count);
+    return sorted[count / 2];
+}
+
 const sim::State* Server::kept(std::uint32_t tick) const {
     const sim::State& state = history_[tick % kKeptStates];
     return state.tick == tick && tick <= state_.tick ? &state : nullptr;
 }
 
-sim::HitContext Server::rewind(sim::Inputs& inputs) {
+sim::HitContext Server::rewind(sim::Inputs& inputs,
+                               std::array<bool, sim::kPlayerCount> compensated) {
     sim::HitContext context;
     std::array<bool, sim::kPlayerCount> stale{};
     bool any_stale = false;
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         const std::uint32_t view = queues_[player].played_view;
-        if ((inputs[player].buttons & sim::kFire) == 0 || view == 0) {
-            continue;  // No shot, or no screen yet: the present.
+        if (!compensated[player] || (inputs[player].buttons & sim::kFire) == 0 || view == 0) {
+            continue;  // Not compensated, no shot, or no screen yet: the present.
         }
         if (view < round_start_) {
             stale[player] = true;
@@ -204,6 +229,15 @@ protocol::StateMessage Server::tick() {
         if (state_.rules.weapon == sim::Weapon::kHitscan) {
             if (hit_rule_ == HitRule::kRewind) {
                 context = rewind(inputs);
+            } else if (hit_rule_ == HitRule::kThreshold) {
+                // Decided per player from their round trip, not per shot
+                // from its depth. Before any measure: not compensated.
+                std::array<bool, sim::kPlayerCount> compensated{};
+                for (int player = 0; player < sim::kPlayerCount; ++player) {
+                    const std::optional<int> measured = round_trip(player);
+                    compensated[player] = measured && *measured <= rewind_threshold_ticks_;
+                }
+                context = rewind(inputs, compensated);
             } else if (hit_rule_ == HitRule::kClaim) {
                 context = claims(inputs);
             }

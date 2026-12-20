@@ -79,6 +79,17 @@ TEST_CASE("the hit rule and the rewind limit are read") {
     CHECK_FALSE(cli::parse_options(rule).has_value());
 }
 
+TEST_CASE("the threshold rule and its threshold are read") {
+    CHECK(cli::parse_options({})->settings.rewind_threshold_ticks == 8);  // 140 ms, rounded down.
+    const std::vector<const char*> arguments{"--hit-rule", "threshold", "--rewind-threshold", "100"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->settings.hit_rule == methods::HitRule::kThreshold);
+    CHECK(options->settings.rewind_threshold_ticks == 6);
+    const std::vector<const char*> negative{"--rewind-threshold", "-1"};
+    CHECK_FALSE(cli::parse_options(negative).has_value());
+}
+
 TEST_CASE("the claim rule, its tolerance and its trade window are read") {
     const auto defaults = cli::parse_options({});
     CHECK(defaults->settings.claim.limit_ticks == 48);  // 800 ms.

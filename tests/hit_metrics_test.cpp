@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "bots/duelist.hpp"
 #include "methods/session.hpp"
@@ -290,5 +291,106 @@ TEST_CASE("under claim, the server gives exactly the hits the screens showed, tr
                 CHECK(game.true_state().players[player].score == metrics.shots_hit + server.trades);
             }
         }
+    }
+}
+
+namespace {
+
+// The median of a list, the upper middle one; -1 if empty.
+int median(std::vector<int> values) {
+    if (values.empty()) {
+        return -1;
+    }
+    std::sort(values.begin(), values.end());
+    return values[values.size() / 2];
+}
+
+}  // namespace
+
+TEST_CASE("the server measures each player's round trip, in ticks") {
+    // A state sent at tick T arrives half a round trip later; the keys that
+    // say so leave at the client's next tick and take the other half. At
+    // 100 ms (6 ticks) the measure is 6, or 7 when a tick boundary falls
+    // between.
+    const std::array<std::array<int, 2>, 3> pairs{{{0, 100}, {30, 200}, {100, 300}}};
+    for (const methods::Method method : {methods::Method::kNaive, methods::Method::kPrediction}) {
+        for (const std::array<int, 2>& pair : pairs) {
+            const std::string method_name(methods::name(method));
+            CAPTURE(method_name);
+            CAPTURE(pair[0]);
+            CAPTURE(pair[1]);
+            methods::Session game(
+                methods::PlayerConditions{round_trip(pair[0]), round_trip(pair[1])}, 1,
+                duel(method, sim::Arena::kPeek));
+            for (int i = 0; i < 240; ++i) {
+                game.tick({});
+            }
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const std::vector<int>& measured = game.server_metrics(player).round_trips;
+                const int ticks = pair[player] * sim::kTicksPerSecond / 1000;
+                MESSAGE(method_name, " ", pair[player], " ms: median ", median(measured),
+                        " ticks, from ", *std::min_element(measured.begin(), measured.end()),
+                        " to ", *std::max_element(measured.begin(), measured.end()));
+                CHECK(measured.size() > 200);
+                CHECK(median(measured) >= ticks);
+                CHECK(median(measured) <= ticks + 1);
+            }
+        }
+    }
+}
+
+TEST_CASE("at the target conditions, the measured round trip stays on the round trip") {
+    // 150 ms (9 ticks), 10 ms of jitter each way, 5% loss, 1% copies and 1%
+    // held back 50 ms: the median ignores the late ones.
+    net::Conditions target = round_trip(150);
+    target.jitter = std::chrono::microseconds(10'000);
+    target.loss_percent = 5;
+    target.duplicate_percent = 1;
+    target.reorder_percent = 1;
+    for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+        CAPTURE(seed);
+        methods::Session game(target, seed, duel(methods::Method::kPrediction, sim::Arena::kPeek));
+        for (int i = 0; i < 600; ++i) {
+            game.tick({});
+        }
+        const std::vector<int>& measured = game.server_metrics(0).round_trips;
+        MESSAGE("seed ", seed, ": ", measured.size(), " measures, median ", median(measured),
+                ", from ", *std::min_element(measured.begin(), measured.end()), " to ",
+                *std::max_element(measured.begin(), measured.end()));
+        CHECK(median(measured) >= 9);
+        CHECK(median(measured) <= 10);
+    }
+}
+
+TEST_CASE("under threshold, the 30 ms player is compensated and the 200 ms player is not") {
+    // The 140 ms threshold sits between the two measured round trips. The
+    // decision is per player: the 200 ms player's shots are never rewound,
+    // even those a 200 ms rewind limit would cover.
+    for (const sim::Arena arena : kDuelArenas) {
+        CAPTURE(static_cast<int>(arena));
+        std::array<int, 2> shots{};
+        std::array<int, 2> rewound{};
+        for (const bool swapped : {false, true}) {
+            methods::Settings settings = duel(methods::Method::kPrediction, arena);
+            settings.buffer_ticks = 2;
+            settings.interpolation_ticks = 3;
+            settings.hit_rule = methods::HitRule::kThreshold;
+            settings.rewind_limit_ticks = 30;
+            const methods::PlayerConditions conditions =
+                swapped ? methods::PlayerConditions{round_trip(200), round_trip(30)}
+                        : methods::PlayerConditions{round_trip(30), round_trip(200)};
+            methods::Session game(conditions, 1, settings);
+            play_duel(game, 1);
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                const int ping = (player == 1) != swapped ? 1 : 0;
+                shots[ping] += game.metrics(player).shots;
+                rewound[ping] += game.metrics(player).shots_rewound;
+            }
+        }
+        MESSAGE("rewound ", rewound[0], "/", shots[0], " at 30 ms, ", rewound[1], "/", shots[1],
+                " at 200 ms");
+        CHECK(rewound[0] > 0);
+        CHECK(shots[1] > 0);
+        CHECK(rewound[1] == 0);
     }
 }

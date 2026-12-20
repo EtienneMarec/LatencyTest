@@ -33,6 +33,9 @@ enum class HitRule : std::uint8_t {
     kClaim,    // The shooter's screen says hit or miss; a hit is checked
                // against the server's past, and may come from a shooter who
                // died within the trade window. See Server.
+    kThreshold,  // As kRewind for a player whose round trip, as the server
+                 // measures it, is at most rewind_threshold_ticks; as
+                 // kPresent for the others.
 };
 
 // How the server checks a hit claimed by the shooter's screen (HitRule::kClaim).
@@ -77,6 +80,10 @@ struct Settings {
     // (not verified).
     HitRule hit_rule = HitRule::kPresent;
     int rewind_limit_ticks = 12;
+    // Under kThreshold: the longest round trip compensated. 8 ticks is
+    // 140 ms rounded down, the top of the 100 to 140 ms published for
+    // Rainbow Six Siege (not verified).
+    int rewind_threshold_ticks = 8;
     ClaimRule claim{};
     // Rollback: ticks between a key press and the game tick it is played at.
     // Each one delays the player's own keys, and gives the opponent's keys one

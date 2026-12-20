@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
+#include <vector>
 
 #include "methods/server.hpp"
 
@@ -111,4 +113,108 @@ TEST_CASE("under rewind, a shot on a screen of the current round is played") {
     duel.play(kFireRight, round_start);
     CHECK(duel.score() == 2);
     CHECK(duel.server.metrics(0).dropped_shots == 0);
+}
+
+namespace {
+
+constexpr sim::PlayerInput kFireLeft{.buttons = sim::kFire, .aim_x = -sim::kMaxAim, .aim_y = 0};
+
+// A server with no buffer whose players send back the newest state tick they
+// have, player 0 `lags[0]` ticks after the server sent it, player 1 `lags[1]`.
+struct Echoes {
+    methods::Server server;
+    std::uint32_t tick = 0;
+    std::array<std::uint32_t, 2> lags;
+
+    Echoes(methods::HitRule rule, std::array<std::uint32_t, 2> player_lags)
+        : server(0, {.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kOpen}, rule, 12,
+                 {}, 8),
+          lags(player_lags) {}
+
+    // Both players press `inputs` on a screen showing tick `view`.
+    void play(std::array<sim::PlayerInput, 2> inputs = {}, std::uint32_t view = 0) {
+        ++tick;
+        const std::uint32_t now = server.state().tick;
+        for (int player = 0; player < 2; ++player) {
+            protocol::InputMessage message{.tick = tick, .count = 1};
+            message.server_tick = now > lags[player] ? now - lags[player] : 0;
+            message.inputs[0] = inputs[player];
+            message.view_ticks[0] = view;
+            server.receive(player, message);
+        }
+        static_cast<void>(server.tick());
+    }
+};
+
+}  // namespace
+
+TEST_CASE("the round trip is the median of the last 16 measures") {
+    Echoes echoes(methods::HitRule::kPresent, {10, 2});
+    CHECK_FALSE(echoes.server.round_trip(0).has_value());
+    for (int i = 0; i < 30; ++i) {
+        echoes.play();
+    }
+    CHECK(echoes.server.round_trip(0) == 10);
+    CHECK(echoes.server.round_trip(1) == 2);
+    // Player 0's connection gets better: 8 measures of 2 against 8 of 10 still
+    // give 10, the upper middle one; the 9th gives 2.
+    echoes.lags[0] = 2;
+    for (int i = 0; i < 8; ++i) {
+        echoes.play();
+    }
+    CHECK(echoes.server.round_trip(0) == 10);
+    echoes.play();
+    CHECK(echoes.server.round_trip(0) == 2);
+}
+
+TEST_CASE("a state sent back twice, or before a newer one, is measured once") {
+    methods::Server server(0, {.weapon = sim::Weapon::kHitscan, .arena = sim::Arena::kOpen});
+    for (std::uint32_t tick = 1; tick <= 10; ++tick) {
+        protocol::InputMessage message{.tick = tick, .count = 1};
+        server.receive(0, message);
+        static_cast<void>(server.tick());
+    }
+    protocol::InputMessage echo{.tick = 11, .count = 1, .server_tick = 7};
+    server.receive(0, echo);
+    echo.tick = 12;
+    server.receive(0, echo);  // The same state: a copy, or a newer state lost.
+    echo.server_tick = 6;
+    server.receive(0, echo);  // Overtaken by a newer one.
+    echo.server_tick = 11;
+    server.receive(0, echo);  // Not sent yet.
+    CHECK(server.metrics(0).round_trips == std::vector<int>{3});
+}
+
+TEST_CASE("threshold compensates a player by their round trip, not by the shot") {
+    // Both players fire at the other, on a screen 5 ticks old. Player 0's
+    // round trip is 2 ticks, player 1's is 10: above the threshold of 8, so
+    // their shot is judged in the present, though 5 ticks is within the
+    // rewind limit of 12.
+    for (const methods::HitRule rule : {methods::HitRule::kThreshold, methods::HitRule::kRewind}) {
+        CAPTURE(static_cast<int>(rule));
+        Echoes echoes(rule, {2, 10});
+        while (echoes.tick < kFirstShot - 1) {
+            echoes.play();
+        }
+        echoes.play({kFireRight, kFireLeft}, echoes.tick - 5);
+        REQUIRE(echoes.server.state().shots[0].fired);
+        REQUIRE(echoes.server.state().shots[1].fired);
+        CHECK(echoes.server.rewound(0) == 5);
+        if (rule == methods::HitRule::kThreshold) {
+            CHECK_FALSE(echoes.server.rewound(1).has_value());
+        } else {
+            CHECK(echoes.server.rewound(1) == 5);
+        }
+    }
+}
+
+TEST_CASE("threshold compensates no one before the first measure") {
+    Echoes echoes(methods::HitRule::kThreshold, {1'000, 1'000});
+    while (echoes.tick < kFirstShot - 1) {
+        echoes.play();
+    }
+    echoes.play({kFireRight, kFireLeft}, echoes.tick - 5);
+    CHECK_FALSE(echoes.server.round_trip(0).has_value());
+    CHECK_FALSE(echoes.server.rewound(0).has_value());
+    CHECK_FALSE(echoes.server.rewound(1).has_value());
 }

@@ -28,6 +28,9 @@ struct ServerMetrics {
     std::array<int, 3> claims_refused{};
     int trades = 0;
     std::vector<int> claim_gaps;
+    // Every round trip measured for this player, in ticks (see
+    // Server::round_trip).
+    std::vector<int> round_trips;
 };
 
 // Why the server refused a claimed hit.
@@ -50,12 +53,14 @@ enum ClaimRefusal : int {
 // Under HitRule::kRewind the server keeps its last states, and tests an
 // instant shot against the opponent of the state the shooter was looking at.
 // Under HitRule::kClaim the shooter's screen says hit or miss, and the server
-// checks a hit against those states.
+// checks a hit against those states. Under HitRule::kThreshold a player's
+// shots are judged as under rewind while their measured round trip is at most
+// the threshold, and in the present otherwise.
 class Server {
 public:
     explicit Server(int buffer_ticks, sim::Rules rules = {},
                     HitRule hit_rule = HitRule::kPresent, int rewind_limit_ticks = 0,
-                    ClaimRule claim = {});
+                    ClaimRule claim = {}, int rewind_threshold_ticks = 0);
 
     void receive(int player, const protocol::InputMessage& message);
 
@@ -76,6 +81,11 @@ public:
     [[nodiscard]] const ServerMetrics& metrics(int player) const {
         return queues_[player].metrics;
     }
+    // This player's round trip, in ticks: the median of their last
+    // kRoundTripSamples measures, the upper middle one. Empty before any.
+    // A measure is the ticks since the server sent the newest state the
+    // client says it has, when it receives that client's keys.
+    [[nodiscard]] std::optional<int> round_trip(int player) const;
     // For a shot fired in the last tick and tested in the past, how many
     // ticks back. Empty if no shot, or tested in the present.
     [[nodiscard]] std::optional<int> rewound(int player) const { return rewound_[player]; }
@@ -85,6 +95,9 @@ public:
 
     // States kept for rewind: one second and a little more.
     static constexpr int kKeptStates = 64;
+    // Round trip measures the median is taken over: about a quarter of a
+    // second at one per tick.
+    static constexpr int kRoundTripSamples = 16;
 
 private:
     // Inputs further ahead than this are refused, so that a wrong packet cannot
@@ -108,6 +121,11 @@ private:
         // The round of the last trade given: one per round at most.
         std::optional<std::uint16_t> traded_round;
         std::optional<std::uint32_t> last_dropped;  // Tick of the last one counted.
+        // The newest state tick this client has sent back, and the latest
+        // round trip measures, by count modulo kRoundTripSamples.
+        std::uint32_t echoed = 0;
+        std::array<int, kRoundTripSamples> samples{};
+        int sample_count = 0;
         ServerMetrics metrics;
     };
 
@@ -116,8 +134,10 @@ private:
     // The state of this tick, if kept.
     [[nodiscard]] const sim::State* kept(std::uint32_t tick) const;
     // Under rewind: where each shot looks for its target, and which shots
-    // are dropped (their fire button is cleared from `inputs`).
-    sim::HitContext rewind(sim::Inputs& inputs);
+    // are dropped (their fire button is cleared from `inputs`). Only the
+    // players marked are compensated; the others shoot in the present.
+    sim::HitContext rewind(sim::Inputs& inputs,
+                           std::array<bool, sim::kPlayerCount> compensated = {true, true});
     // Under claim: the same, from the claims; a dead shooter's claimed hit
     // that is given is marked in traded_.
     sim::HitContext claims(sim::Inputs& inputs);
@@ -134,6 +154,7 @@ private:
     HitRule hit_rule_;
     int rewind_limit_ticks_;
     ClaimRule claim_;
+    int rewind_threshold_ticks_;
     std::array<bool, sim::kPlayerCount> traded_{};
     sim::State state_;
     std::array<sim::State, kKeptStates> history_{};  // By tick modulo kKeptStates.
