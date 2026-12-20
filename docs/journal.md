@@ -1546,3 +1546,38 @@ latency_app --duel --frames duel-rewind --from 140 --ticks 20 --method predictio
 latency_app --duel --frames duel-present --from 140 --ticks 20 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule present --rewind-limit 1000
 latency_app --duel --frames duel-rewind-2 --from 290 --ticks 2 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
 ```
+
+## 2026-12-20: step 12, task 3: one shot under two rules
+
+Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+
+**What was made.** [`media/step12-disputed.mp4`](media/step12-disputed.mp4):
+the duel of task 1 (crossing, 30/200 ms, 5% loss, seed 1), ticks 90 to 210,
+about a second before and after Red's shot, slowed 4 times (15 images a
+second for 60 ticks a second, 8 seconds). Top: `present`; bottom: `rewind`
+1,000 ms. In each half, Blue's screen (30 ms, running) on the left and Red's
+(200 ms, holding) on the right. Until tick 149 the two halves are the same
+match.
+
+**What it shows, checked on images taken from the video itself.**
+- Tick 141, Red presses fire: on Red's screen the green tracer crosses Blue,
+  who still shows above the lower wall; on Blue's own screen Blue is already
+  behind it.
+- `present` (top): the score stays 0 - 0 on both screens; Blue keeps running.
+- `rewind` (bottom): the server plays the shot at tick 149 and Blue's hollow
+  circle (where Blue really is) jumps to the respawn point at tick 150. Blue's
+  screen shows 0 - 1 at tick 151, the tick `--hits` gives, after 216 ms behind
+  the wall on that screen. Red's screen shows 0 - 1 at tick 156, 7 ticks
+  after the server (100 ms one way); `--hits` does not list this tick, it was
+  read on the images.
+
+**Failures.** None. The last image `--frames` saves shows "end", the end of
+the capture: the frames go to tick 211 and the video stops at 210.
+
+Made with (images in two directories, then stacked):
+
+```
+latency_app --duel --frames present --from 90 --ticks 122 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule present --rewind-limit 1000
+latency_app --duel --frames rewind --from 90 --ticks 122 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
+ffmpeg -framerate 15 -start_number 90 -i present/frame_%05d.png -framerate 15 -start_number 90 -i rewind/frame_%05d.png -filter_complex "[0][1]vstack" -frames:v 121 -c:v libx264 -crf 28 -pix_fmt yuv420p step12-disputed.mp4
+```

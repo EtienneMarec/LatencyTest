@@ -419,6 +419,9 @@ code is not testable): the proof is the window's images at the ticks of
 
 ### Task 3: one shot under two rules
 
+Done on 2026-12-20: `docs/media/step12-disputed.mp4`, ticks 90 to 210.
+See the journal.
+
 - Crossing at 30/200, the seed and tick from task 1: the first hit `rewind`
   1,000 ms gives with the runner behind cover on their screen. Frames from
   about 1 s before to 1 s after, once under `present` and once under
