@@ -331,6 +331,10 @@ journal.
 
 ### Task 4: the rule `per_shot`
 
+Done on 2026-12-20. As planned; `hidden()` moved to the simulation in
+integers, checked against the floating point version. The expectation held:
+`crossing` goes back to the stuck matches. See the journal.
+
 - As `rewind`, unless the target is hidden on their own screen as the server
   can rebuild it: the target where the server state lands once their inputs
   already received but not yet played are played (the other player's input

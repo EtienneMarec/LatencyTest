@@ -1202,3 +1202,68 @@ depth.
 are remade identical in the four builds: the default rule is still `present`,
 and no simulated loss depends on a packet's size. The UDP proof plays
 rollback, whose messages did not change; it was not run again.
+
+## 2026-12-20: step 11, task 4: the rule `per_shot`
+
+**What it does.** Under `--hit-rule per_shot` a shot is judged as under
+`rewind` (within `--rewind-limit`), unless its target is hidden on their own
+screen as the server can rebuild it; then in the present. The server rebuilds
+that screen from what it has:
+
+- the target's own circle is predicted, so it is where the server's state
+  lands once this tick and the target's inputs received but not yet played
+  are played, in order, up to the first missing one; the shooter's input is
+  held and no one fires, so only the places move;
+- the shooter is shown in the past: where the server's kept states had them
+  at the view tick of the newest of those inputs (the present if that state
+  is gone or of an earlier round).
+
+"Hidden" is the test the measures used for hits behind cover: the centre of
+the circle and its two sides across the line, one radius away, all blocked.
+A shot sent back to the present that rewind would have made hit, and the
+present does not, is counted (`ServerMetrics::shots_cover_refused`).
+
+**The cover test moved into the simulation, in integers.** `sim::hidden`
+replaces the floating point version in `session.cpp` (a square root and
+`lround`), since the server now decides with it. The side offset is the
+exact value rounded to the nearest unit, halves away from zero, found with an
+integer square root of a quotient bounded by 2^26 (bounds in the comment).
+Proof that nothing moved: a test compares it with the floating point version
+on 518,400 circles (three arenas with walls, three viewpoints, a grid with odd
+offsets; 191,585 hidden): no difference. The step 9 and 10 CSVs, which count
+hits behind cover with it, are unchanged.
+
+**Tests.**
+- Server level, inputs by hand (`rewind_test.cpp`), in `peek` with the server
+  holding 20 ticks of inputs: the peeker walks out for 30 ticks, the holder
+  fires 11 ticks late at the place of the turn. If the peeker walks on, out in
+  the open, `per_shot` hits as `rewind` does (`present` misses). If they turn
+  back up, the 20 inputs the server holds take them behind the wall on their
+  own screen: `per_shot` misses, counts one shot sent back, and rewinds
+  nothing, where `rewind` hits.
+- Match level (`hit_metrics_test.cpp`), prediction at 30/200 ms both ways
+  round, buffer 2, interpolation 3, no loss, rewind limit 1,000 ms, seed 1:
+
+| arena | rule | hits taken behind cover (30 / 200 ms) | seen hits refused (30 / 200 ms) | sent back (30 / 200 ms) |
+|---|---|---|---|---|
+| `crossing` | `rewind` | 18 / 18 | 0/18 / 0/18 | |
+| `crossing` | `per_shot` | 0 / 1 | 1/2 / 38/38 | 1 / 38 |
+| `peek` | both | 0 / 0 | 0/74 / 0/68 | 0 / 0 |
+| `walls` | both | 0 / 0 | 0/77 / 0/21 | 0 / 0 |
+
+**What it shows (one seed; task 5 measures 8 with loss).**
+- *As expected, `crossing` goes back to the stuck matches of `present`.*
+  Every hit rewind gave on the runner was on a runner already in cover on
+  their own screen, so `per_shot` sends them all back to the present, where
+  the runner has gone: the 200 ms holder's 38 seen hits are refused, the
+  match stays in its first round, and the 30 ms player has 2 seen hits.
+- *`peek` and `walls` do not change*: no target there was hidden on their own
+  screen when shot. In `peek` the holder stands still, and a peeker shot is
+  shot where the holder can see them.
+- *One hit behind cover is left*: the server's rebuilt screen is not the
+  client's. It stops at the first input it has not received, and the
+  client's interpolation is not rebuilt.
+
+**Nothing else moved.** Four builds, no warning, `ctest` passes in each;
+`step7-grid.csv` (5a2618c4656203ec), `step9-hits.csv` (4908147cd8e5c94d) and
+`step10-rewind.csv` (fb209234e1fcad2d) remade identical in the four builds.
