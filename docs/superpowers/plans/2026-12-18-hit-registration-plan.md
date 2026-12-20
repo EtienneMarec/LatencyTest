@@ -351,6 +351,9 @@ integers, checked against the floating point version. The expectation held:
 
 ### Task 5: the table
 
+Done on 2026-12-20. As planned; `threshold` and `per_shot` rewind up to
+1,000 ms in the table. See the journal.
+
 - `latency_hit_tool --rules`: naive (present); prediction with `present`,
   `rewind` 200 ms, `rewind` 1,000 ms, `claim`, `threshold`, `per_shot`;
   rollback. Pairs 30/30, 30/200, 200/30, 100/200, 200/100; arenas peek,

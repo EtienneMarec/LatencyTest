@@ -43,7 +43,7 @@ At 150 ms round trip and 5% loss:
 | 8 | Showcase | |
 | 9 | Hit registration: instant shot, walls, one network per player, rule `present` | 1,296 bot duels remade byte for byte by four builds; at 30/200 ms, naive refuses all but 2 of the 200 ms player's 943 on-screen hits; prediction never hits a running target (97% refused at 30/30) and gives the peeker all 1,700 rounds; rollback stays even; [table](docs/journal.md#2026-12-19-step-9-hit-registration-with-the-rule-present) |
 | 10 | Rule `rewind`: the server tests a shot against what the shooter saw, within a limit | 960 duels remade byte for byte; the depth needed is the round trip plus 83 ms (300 ms for a 200 ms player), so a 200 ms limit never covers them; at 1,000 ms nothing seen is refused and the crossing duels split evenly, but every one of the 411 hits on the runner lands behind cover on their own screen; [chart](docs/media/step10-rewind.png) |
-| 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | in progress. Done: a prediction bug behind step 10's 7% in `peek`, fixed and the data remade; a round start freeze for instant shots; the rule `claim`, tested by hand-made duels; the server measures each round trip (exact to the tick without jitter, 10 ticks for 150 ms at the target conditions), and the rule `threshold` compensates per player; the rule `per_shot` refuses the rewound hits on a target already behind cover (36 to 1 on the crossing at 30/200 ms, which goes back to stuck matches). Next: the table |
+| 11 | Rules `claim` (with a trade window), `threshold`, `per_shot`, compared in one table | in progress. Done: a prediction bug behind step 10's 7% in `peek`, fixed and the data remade; a round start freeze for instant shots; the rule `claim`, tested by hand-made duels; the server measures each round trip (exact to the tick without jitter, 10 ticks for 150 ms at the target conditions), and the rule `threshold` compensates per player; the rule `per_shot` refuses the rewound hits on a target already behind cover (36 to 1 on the crossing at 30/200 ms, which goes back to stuck matches); the table of every rule, 1,200 duels (`docs/data/step11-rules.csv`, `step11-trades.csv`). Next: the proof write-up |
 
 ## Rules
 
@@ -141,12 +141,17 @@ still scores a hit claimed within `--trade-window <ms>` of their death. With
 `--hit-rule threshold`, a player is compensated as under `rewind` while the
 round trip the server measures is at most `--rewind-threshold <ms>`. With
 `--hit-rule per_shot`, a shot is rewound unless its target was already behind
-cover on their own screen, as the server can rebuild it:
+cover on their own screen, as the server can rebuild it. `--rules` plays every
+method and rule side by side (960 duels) and `--trades` plays `claim` by trade
+window (240 duels); the script prints the step 11 tables from them:
 
 ```
 build/msvc/src/tools/Release/latency_hit_tool.exe --method prediction --arena crossing --rtt 30,200
 build/msvc/src/tools/Release/latency_hit_tool.exe --grid > docs/data/step9-hits.csv
 python scripts/hit_table.py
+build/msvc/src/tools/Release/latency_hit_tool.exe --rules > docs/data/step11-rules.csv
+build/msvc/src/tools/Release/latency_hit_tool.exe --trades > docs/data/step11-trades.csv
+python scripts/rule_table.py --pair 30,200
 ```
 
 Play rollback over real UDP, one process per player. On one machine, player N

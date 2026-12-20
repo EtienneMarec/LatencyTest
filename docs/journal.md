@@ -1267,3 +1267,53 @@ hits behind cover with it, are unchanged.
 **Nothing else moved.** Four builds, no warning, `ctest` passes in each;
 `step7-grid.csv` (5a2618c4656203ec), `step9-hits.csv` (4908147cd8e5c94d) and
 `step10-rewind.csv` (fb209234e1fcad2d) remade identical in the four builds.
+
+## 2026-12-20: step 11, task 5: the table of rules
+
+**What was added.** `latency_hit_tool --rules` plays naive; prediction under
+`present`, `rewind` at 200 and 1,000 ms, `claim`, `threshold` and
+`per_shot`; and rollback; at 30/30, 30/200, 200/30, 100/200 and 200/100 ms,
+in `peek`, `crossing` and `walls`, 5% loss, seeds 1 to 8: 960 matches, 17 s
+in Release. `--trades` plays `claim` with the trade window at 0, 75, 150, 300
+and 800 ms, at 30/200 both ways round: 240 matches. Their rows add to
+`--sweep`'s columns the measured round trip, the threshold, the shots
+`per_shot` sent back, the claims refused by reason, the trades, the claim gap
+in px and the trade window. `scripts/measure.py` writes them to
+`docs/data/step11-rules.csv` and `step11-trades.csv`;
+`scripts/rule_table.py [--pair 30,200]` prints the tables.
+
+**Choices made here.**
+- `threshold` and `per_shot` rewind up to 1,000 ms in the table, so that only
+  their own test cuts: with a 200 ms limit, the 100 ms player (who needs
+  about 183 ms, step 10) would be cut by the limit, not by the threshold.
+- The limit, threshold and window columns give what the server applied, in
+  whole ticks, rounded down to the ms: a 75 ms window shows as 66, the 140 ms
+  threshold as 133.
+
+**Checks.** Four builds, no warning, `ctest` passes in each; the two new CSVs
+are identical across the four (SHA-256 starting 977b70effc152242 and
+85d3fafcbd70948c), and the step 7, 9 and 10 CSVs unchanged
+(5a2618c4656203ec, 4908147cd8e5c94d, fb209234e1fcad2d). The UDP proof, run
+again since the protocol is now version 5: 6 matches of 3,600 ticks, the same
+hashes on both processes.
+
+**First facts seen in the table** (task 6 writes the proof):
+- With 10 ms jitter, the measured round trips are 50, 116 and 216 ms for 30,
+  100 and 200 ms, in every match: one tick above the round trip. Under the
+  133 ms threshold the 100 ms player is compensated, the 200 ms player is not.
+- *`per_shot` cannot tell "the target is in cover" from "the shooter is not
+  yet in sight of the target".* In `peek` at 30/200, it rewound only 199 of
+  the 30 ms player's 592 hits, against 592 under `rewind`, with the same
+  verdicts. A probe (since removed) on 3 seeds both ways round: of the shots
+  it judged with the target hidden, 150 were the peeker's and 26 the
+  holder's. On the 200 ms holder's screen the peeker is still behind the
+  wall, and a line is blocked both ways. The holder stands still, so the
+  present hits too and no verdict changes here; against a holder who moved,
+  `per_shot` would refuse the peeker.
+- Only `rewind` 1,000 ms and `claim` make `crossing` playable at 30/200
+  (411 rounds, against 7 to 8 under every other prediction rule), and under
+  both, every hit on the runner lands behind cover on their screen.
+- Trades under `claim` grow with the window, mostly for the 200 ms player in
+  `walls`: 51, 308, 540, 577 and 577 at 0, 66, 150, 300 and 800 ms, and their
+  points go 211, 468, 700, 737 and 737, while the 30 ms player keeps 663 to
+  735, of 738 rounds. From 300 ms, both players score in nearly every round.
