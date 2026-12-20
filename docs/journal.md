@@ -1500,3 +1500,49 @@ the wall on their own screen. Until tick 149 both matches are the same.
 latency_hit_tool --hits --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule present
 latency_hit_tool --hits --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
 ```
+
+## 2026-12-20: step 12, task 2: the window plays duels
+
+Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+
+**What was added.** `latency_app --duel`: both players are the duelist bots of
+`latency_hit_tool`, drawn from the match seed, with instant shots, so the
+window plays the hit tool's match. Each screen's title gives its player's
+round trip and the hit rule ("Blue's screen, 30 ms, rewind"). `--from <tick>`
+and `--ticks <n>` choose which ticks `--frames` saves (defaults 1 and 600, as
+before); images are still named by the session's tick. `methods::name(HitRule)`
+replaces the hit tool's own list of names.
+
+**Proof.** No unit test: `main.cpp` is not testable, and the window's match
+cannot be hashed from outside. Instead, the window's images at the ticks
+`--hits` lists for the same options, crossing at 30/200, 5% loss, seed 1:
+- `rewind` 1,000 ms: on Blue's screen, image 150 shows 0 - 0 with Blue behind
+  the lower wall, image 151 shows 0 - 1 (`--hits`: hit taken at tick 151,
+  216 ms behind cover). On Red's screen, image 290 shows 0 - 1 and image 291
+  1 - 1 (`--hits`: hit taken at tick 291, the second round).
+- `present`: image 151 shows 0 - 0 and Blue still there (`--hits`: Red's shot
+  refused).
+- `latency_app --smoke` gives the same image, byte for byte, as before the
+  change (sha256 b23145a4...).
+- All four builds pass their tests; the CSVs of steps 7 to 11, made again,
+  are unchanged.
+
+**Failures.**
+- The first try at the proof was refused by the window: its own options
+  (`--duel`, `--frames`, `--from`, `--ticks`) must come before the network
+  options, which the parser stops at. The README says so now.
+- With `--frames`, a minimised window pauses the program: raylib waits for
+  events while the window is minimised (it has no `FLAG_WINDOW_ALWAYS_RUN`).
+  Two runs stood still until the window was restored. Not fixed yet.
+
+**Not checked.** The whole match against the hit tool's, tick by tick: only
+three events were compared.
+
+Made with:
+
+```
+latency_app --smoke smoke-after.png
+latency_app --duel --frames duel-rewind --from 140 --ticks 20 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
+latency_app --duel --frames duel-present --from 140 --ticks 20 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule present --rewind-limit 1000
+latency_app --duel --frames duel-rewind-2 --from 290 --ticks 2 --method prediction --arena crossing --rtt 30,200 --loss 5 --seed 1 --hit-rule rewind --rewind-limit 1000
+```

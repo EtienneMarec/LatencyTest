@@ -406,6 +406,10 @@ the shot for task 3 is seed 1, tick 141. See the journal.
 
 ### Task 2: the window plays duels
 
+Done on 2026-12-20. The test of state hashes was not written (the window's
+code is not testable): the proof is the window's images at the ticks of
+`--hits`. See the journal.
+
 - `latency_app --duel`: both players are the duelist bots of
   `latency_hit_tool` (same seed, same match). `--from <tick>` and
   `--ticks <n>` choose which ticks `--frames` saves.
