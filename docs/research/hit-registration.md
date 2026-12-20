@@ -1,9 +1,11 @@
 # Hit registration in shooters: how real games decide who hit whom
 
-Reading notes for the next part of the project: instant shots ("hitscan") and
-the ways a game can decide a hit when the shooter, the target and the server
-each see a different moment. Gathered on 2026-12-18. Each fact names its
-source; what could not be checked against a primary source says so.
+Reading notes on instant shots ("hitscan") and the ways a game can decide a
+hit when the shooter, the target and the server each see a different moment.
+Gathered on 2026-12-18, before steps 9 to 11 built these rules; the section
+[What the measures showed](#what-the-measures-showed) compares them with what
+those steps measured. Each fact names its source; what could not be checked
+against a primary source says so.
 
 ## The problem in one picture
 
@@ -27,8 +29,8 @@ Whoever the game believes, someone sees something impossible. Bernier (Valve,
 The server traces the shot against the positions it has when the command
 arrives. The shooter must aim ahead of the target by an amount that depends on
 their own latency. Bernier calls this the old system's inconsistency: aiming
-directly at a player is "almost assured to miss" [1]. This is what this
-project's prediction method does today.
+directly at a player is "almost assured to miss" [1]. In this project it is
+the rule `present`, the default of the prediction method (step 9).
 
 ### 2. The server rewinds to what the shooter saw ("favor the shooter")
 
@@ -127,7 +129,9 @@ and gunfights often came down to 20 to 50 ms.
 ## What this project can test
 
 Every family above can be built on this project's simulation, because every
-machine's view is known exactly at every tick:
+machine's view is known exactly at every tick. Steps 9 to 11 built all six rows
+below (rollback in step 5), as the hit rules `present`, `rewind`, `claim`,
+`threshold` and `per_shot`:
 
 | Rule | Who it favors | Knob |
 |---|---|---|
@@ -141,6 +145,105 @@ machine's view is known exactly at every tick:
 The rewind limit alone sweeps from "favor the stable connection" (0) to "favor
 the lag" (Hunt's former 800 ms and beyond): the CS2 versus Hunt question the
 user asked about.
+
+## What the measures showed
+
+What steps 9 to 11 measured, set against each claim above. The duels are
+played by bots in three arenas (`peek`: one player peeks a corner, the other
+holds still; `crossing`: one runs between two walls, the other holds; `walls`:
+both hunt), with prediction unless stated, at 5% loss, 8 seeds, both seat
+orders. The numbers come from the current data in `docs/data` (steps 9 to 11,
+printed by `scripts/hit_table.py` and `scripts/rule_table.py`) and, for the
+duels at 0 ms, from the commands in the [journal](../journal.md) entry of step
+12, task 4. Some older journal entries give numbers from before the
+corrections of 2026-12-19; the data here is the current one. "Reasoning" marks
+what was explained but not measured separately. These are bots in a 2D model,
+not the games: a verdict says whether the model behaves as the claim says, not
+whether the game does.
+
+- **Bernier: judged in the present, aiming at a player "is almost assured to
+  miss" [1]. Agrees, for a moving target.** In `crossing` at 30/200, 99%
+  (67/68) of the 30 ms player's seen hits and 100% (278/278) of the 200 ms
+  player's are refused; even at 30/30, 97% (167/172). On a target standing still (`peek`)
+  only 0 to 4% are: the past and the present are the same place.
+- **Valve: with a rewind, "you can be hit after taking cover", and it "can't
+  be solved in general" [2]. Agrees.** With a rewind of up to 1,000 ms, every
+  hit on the runner in `crossing` landed with their whole circle behind the
+  wall on their own screen: 205 of 205 and 206 of 206 at 30/200. The video
+  (`docs/media/step12-disputed.mp4`) shows one: Blue is hit 216 ms after
+  reaching cover. No rule tried removes both errors: each picks who pays.
+- **CS2's 200 ms rewind limit (third-party guides, not confirmed by Valve)
+  [4]. Cannot be tested; the measure shows what such a limit means.** How far
+  back a shot must go is the round trip plus about 83 ms (the server's 2-tick
+  buffer, 3 ticks of interpolation and tick boundaries): a median of 133 ms
+  for the 30 ms player and 300 ms for the 200 ms player. So a 200 ms limit
+  covers 30 ms and never 200 ms (327 of 327 seen hits still refused in
+  `crossing`); the 100 ms player sits at the edge (87%, 40 of 46, refused at
+  200 ms, none at 300 ms). A limit in ms stands for a different ping in each
+  game, depending on what the game adds to the round trip.
+- **Hunt: client claims checked against the server's past, capped at 800 ms
+  [8]. Agrees, with nothing to check here.** No shot in the data went back
+  more than 317 ms, so the cap never cut. Of every claim in the step 11 data,
+  2 were refused, and the largest gap between a claimed place and the server's
+  history was 3 px: an honest client of a deterministic game shows the
+  server's own states, so `claim` played as `rewind` without a limit, plus
+  trades. Crytek's warning that desync makes honest shots look like cheating
+  cannot be tested: this model has no desync to cause it.
+- **Hunt's trade window: 75 ms after death "whatever the connection", down
+  from about 800 ms [9]. Differs: a fixed window does not treat connections
+  the same.** Played as 66 ms (whole ticks). The window counts on the server,
+  and the 200 ms player's shot needs about 100 ms more to reach it
+  (reasoning). In `peek` at 30/200 the 30 ms player traded 113 times and the
+  200 ms player 8; at 300 ms, 122 and 170. In `walls` it goes the other way
+  (308 trades for the 200 ms player, 120 for the 30 ms one at 66 ms), not
+  explained. The old long window agrees with Crytek's reason to shorten it:
+  from 300 ms on, both players score in nearly every round of `walls` (735 and
+  737 points of 738).
+- **Siege: compensate only up to about 100 to 140 ms of ping, to favor the
+  stable connection [12]. Agrees, as simplified here.** The rule `threshold`
+  rewinds only players whose measured round trip is at most 140 ms (133 ms in
+  whole ticks; 30, 100 and 200 ms measure 50, 116 and 216). At 30/200 it gives
+  exactly the numbers of `rewind` 200 ms; at 100/200 it compensates the 100 ms
+  player however deep the rewind (in `crossing`, 0% of their seen hits
+  refused, against 87% under `rewind` 200 ms). Siege's extra validation steps
+  above the threshold, and its near-total refusal at 400 to 500 ms, were not
+  modelled.
+- **Lee and Chang: compensate a shot "if and only if" it causes no shot behind
+  cover [13]. Differs in two ways.** At 30/30 the rule `per_shot` lowers hits
+  behind cover from 47% (97/206) to 30% (45/151), for 26% of seen hits
+  refused. But (1) it cannot prevent hits behind cover that come without any
+  rewind: a predicted target is ahead of the server on their own screen, so at
+  30/200 the 200 ms runner took 8 hits of 8 behind cover, as under `present`
+  (7 of 7); and (2) a line of sight is blocked both ways, so it also sends
+  back shots whose shooter was not yet in sight on the target's screen: in
+  `peek` it rewound 199 of the 30 ms player's 592 hits, not 592. The holder
+  stands still there, so no verdict changed; against a holder who moves it
+  would refuse the peeker (not played). Their 250 ms limit for 4 m/s was not
+  tested.
+- **Riot: the peeker gets about 71 to 141 ms more to react than the holder,
+  and part of it is not ping: 128-tick servers and 144 frames per second cut
+  it [5]. Agrees in direction; the milliseconds cannot be tested.** With
+  prediction in `peek`, the holder won no round at all, at every pair of pings
+  and loss in the step 9 data (0 of 566 at 30/30, 0 of 1,134 at 30/200). Even
+  at a 0 ms round trip with no loss, the peeker won 543 of 568 rounds (96%, 8
+  seeds), against 274 of 552 (50%) with rollback, where both players see the
+  same delay: the server's 2-tick buffer and 3 ticks of interpolation alone
+  show the peeker to the holder late (reasoning: the holder sees them late,
+  and the bots react after 150 to 300 ms). The game runs at a fixed 60 ticks
+  per second with no frame rate, so Riot's numbers have no counterpart here.
+- **Ubisoft: peeker's advantage depends on the victim's connection, not the
+  peeker's [12]. Cannot be told here.** The holder lost every round whichever
+  seat had the 30 ms ping: the measure saturates.
+- **Rollback: one truth, hits late or taken back (section 6). Agrees, with a
+  cost not named above.** No hit was taken behind cover, and rounds stay even
+  (576 and 586 of 1,103 in `peek` at 30/200). But 17 to 27% of what each
+  screen showed on target was refused in `peek` and `crossing`: a key is
+  played 2 ticks after it is pressed, and a moving target has moved on
+  (reasoning).
+
+Not compared: CS2's sub-tick timing, VALORANT's per-region limits, Riot's
+finding on clarity [6], Overwatch's exceptions [7], and the other families of
+section 7.
 
 ## Sources
 
