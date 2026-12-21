@@ -3407,3 +3407,89 @@ client then corrects: 30 ticks kept.
 **Checked:** four builds without a warning, ctest 4/4 (221 tests);
 `measure.py`: every CSV in docs/data has the same content as before (the
 timing files aside, restored).
+
+## 2026-12-21: step 20, task 20.2: the opponent on screen follows too
+
+Task 20.1 left the client: prediction chose once, at the first state, the
+tick it shows the opponent at. With `--pace follow` that tick now moves
+(`PredictionClient::follow_states`), one tick at a time, as the server's
+queue does:
+
+- **Later, at once.** When the state to show has not arrived and no later
+  one has either, the same tick is shown once more and every later one a
+  tick later. At most 8 times in a row without a newer state
+  (`kMaxHoldRun`), so that a stall does not leave the opponent far behind.
+- **Sooner, slowly.** Every 30 ticks (`kPaceCheckTicks`) the client looks at
+  how far ahead of the tick shown each newest state arrived. If the least
+  was more than `interpolation_ticks` twice in a row, one tick is stepped
+  over: the first whose state is here and in which the opponent did not
+  fire, so that no shot goes unseen.
+
+Both are counted in `ClientMetrics` (`pace_holds`, `pace_steps`); no message
+changes, and with `once` nothing does.
+
+**Tests** (7 more in `tests/pace_test.cpp`):
+- the client alone, states fed by hand: states 5 ticks later: 2 waits (5
+  minus interpolation's 3), then always on time, where `once` misses every
+  one; 6 ticks sooner: 6 steps, at least a look apart, back to 3 ticks
+  behind (`once` stays at 9); a tick with a shot is never stepped over; a
+  lost state is filled in, not waited for; a 30-tick stall moves the
+  opponent back 8 ticks; states that all come 20 ticks later are caught up
+  with;
+- sessions, prediction on a perfect network: from 200 to 50 ms, 4 or 5
+  steps, and the opponent's delay ends within a tick of a match played at 50
+  ms throughout (`once` stays at least 8 ticks above); from 50 to 200 ms, 1 or 2
+  waits, no frame without its state, no jump, within a tick of a match at
+  200 ms; at a fixed 50 ms, no wait and no step.
+
+**On step 18's route changes** (`latency_delay_tool --routes --pace
+follow`, prediction rows, 16 matches, 5% loss):
+
+| route | period | opponent's delay, once | server follows (20.1) | both follow | jumps a 5 s, 20.1 | both |
+|---|---|---:|---:|---:|---:|---:|
+| 50 to 200 ms | 15 to 20 s | 144 ms | 153 ms | 154 ms | 0 | 0 |
+| | 20 to 25 s | 341 ms | 241 ms | 266 ms | 6.1 | 0 |
+| | 25 s to the end | seconds, or none seen | 251 to 260 ms | 281 to 303 ms | 6.6 to 8.4 | 0 |
+| 200 to 50 ms | 15 to 20 s | 296 ms | 304 ms | 306 ms | 0 | 0 |
+| | 20 to 25 s | 296 ms | 280 ms | 250 ms | 0 | 0 |
+| | 25 to 30 s | 297 ms | 242 ms | 171 ms | 0 | 0 |
+| | 30 s to the end | 297 ms | 238 to 240 ms | 165 to 167 ms | 0 | 0 |
+
+The jumps are gone; the 20 to 45 ms they cost are the interpolation that
+was missing (a match at a fixed 200 ms shows the opponent at 297 ms with
+`once`, 308 with `follow`). From 200 to 50 ms, most of the way back takes 5
+to 10 s, one step a second at most, and stops at 165 ms: 10 ms above a
+match at a fixed 50 ms with `follow` (155), 20 above `once` (145). The
+server and the client each give a tick back only when sure it is spare.
+
+**What it costs when nothing changes** (server and client together, seeds 1
+to 8, both kinds of bots, means of 16 matches):
+
+| round trip | loss | opponent's delay, once | follow | keys missing a match, once | follow | frames without their state, once | follow |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 50 ms | 0% | 143.7 ms | 145.7 ms | 1.0 | 0 | 0 | 0 |
+| | 5% | 144.5 ms | 155.0 ms | 8.9 | 0 | 0.6 | 0 |
+| | 10% | 145.5 ms | 165.5 ms | 30.1 | 0 | 3.2 | 0 |
+| 150 ms | 0% | 243.8 ms | 245.7 ms | 1.0 | 0 | 0 | 0 |
+| | 5% | 244.7 ms | 255.1 ms | 8.9 | 0 | 0.6 | 0 |
+| | 10% | 245.8 ms | 265.4 ms | 30.1 | 0 | 3.2 | 0 |
+| 200 ms | 0% | 295.8 ms | 296.9 ms | 0.2 | 0 | 0 | 0 |
+| | 5% | 296.8 ms | 307.6 ms | 8.2 | 0 | 0.5 | 0 |
+| | 10% | 297.9 ms | 315.5 ms | 33.0 | 0 | 3.6 | 0 |
+
+At the target conditions, following costs 10 ms of the opponent's delay
+over a whole match and buys back 9 keys: `once` stays the default.
+
+**Found on the way, not fixed: the server gives up on a large change.** From
+50 to 200, 300 and 400 ms, `follow` misses 0, 0 and 4 keys a match (no
+loss, seed 1); from 50 to 500 ms, 4,778, as many as `once` (4,799). Once a
+queue has waited its 8 ticks, it may wait again only after a key arrives in
+time, which never happens if the keys are still late. The client had the
+same trap in its first design and avoids it: any newer state lets it wait
+again.
+
+**Checked:** four builds without a warning, ctest 4/4 (228 tests); the 18
+CSV files of docs/data that must not change, played again with
+`measure.py`'s commands (and `latency_hit_tool --grid`), have the same
+content. `measure.py` itself was not run: no chart or timing depends on this
+task.

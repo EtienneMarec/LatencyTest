@@ -47,6 +47,7 @@ enum class Adapt : std::uint8_t {
 
 // Naive and prediction: whether the server keeps the pace set by each
 // player's first keys, or follows when their keys arrive later or sooner.
+// Prediction's client does the same with the states it shows the opponent from.
 enum class Pace : std::uint8_t {
     kOnce,    // Set by the first keys received, for the whole match.
     kFollow,  // A queue whose keys are late waits; one well ahead skips a key.
@@ -174,7 +175,9 @@ struct Settings {
     // step 18.
     Adapt adapt = Adapt::kOnce;
     // Naive and prediction: whether the server follows a round trip that
-    // changes during the match (see Server). docs/journal.md, step 20.
+    // changes during the match (see Server), and with prediction, whether the
+    // tick the opponent is shown at does (see PredictionClient).
+    // docs/journal.md, step 20.
     Pace pace = Pace::kOnce;
 };
 

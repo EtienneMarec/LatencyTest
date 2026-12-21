@@ -75,7 +75,11 @@ void PredictionClient::update(std::uint32_t tick, sim::PlayerInput pressed,
                              aimed_at(seen));
     }
 
-    if (store(received)) {
+    const bool newer = store(received);
+    if (settings_.pace == Pace::kFollow) {
+        follow_states(newer);
+    }
+    if (newer) {
         reconcile();
         const sim::Vec2 before = expected.players[player_].position;
         const sim::Vec2 after = predicted_.players[player_].position;
@@ -104,6 +108,43 @@ bool PredictionClient::store(std::span<const protocol::StateMessage> received) {
             std::int64_t{states_.rbegin()->first} - settings_.interpolation_ticks;
     }
     return newer;
+}
+
+void PredictionClient::follow_states(bool newer) {
+    if (states_.empty() || sim::match_over(states_.rbegin()->second.state)) {
+        return;  // After the end no newer state will ever come: nothing is late.
+    }
+    const std::int64_t newest = states_.rbegin()->first;
+    if (newer) {
+        lead_ = std::min(lead_, newest - opponent_tick_);
+        hold_run_ = 0;
+    }
+    if (++ticks_since_look_ >= kPaceCheckTicks) {
+        ticks_since_look_ = 0;
+        const bool ahead = lead_ != kNoLead && lead_ > settings_.interpolation_ticks;
+        ahead_looks_ = ahead && !step_wanted_ ? ahead_looks_ + 1 : 0;
+        if (ahead_looks_ >= 2) {
+            step_wanted_ = true;
+            ahead_looks_ = 0;
+        }
+        lead_ = kNoLead;
+    }
+
+    if (opponent_tick_ > newest) {
+        if (hold_run_ < kMaxHoldRun) {
+            --opponent_tick_;
+            ++hold_run_;
+            ++metrics_.pace_holds;
+        }
+        step_wanted_ = false;  // The states are no longer ahead.
+    } else if (step_wanted_ && opponent_tick_ < newest) {
+        const auto skipped = states_.find(static_cast<std::uint32_t>(opponent_tick_));
+        if (skipped != states_.end() && !skipped->second.state.shots[opponent_].fired) {
+            ++opponent_tick_;
+            ++metrics_.pace_steps;
+            step_wanted_ = false;
+        }
+    }
 }
 
 // Starts again from the newest state, and plays the keys the server has not

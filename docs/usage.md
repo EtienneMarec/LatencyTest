@@ -68,7 +68,9 @@ build/msvc/src/app/Release/latency_app.exe --method adaptive --adapt follow --rt
 The server of naive and prediction keeps the pace set by each player's first
 keys; `--pace follow` lets it follow: when a player's keys are all late, it
 waits a tick instead of replacing them, and when they stay well ahead, it
-skips a key that repeats the one before (step 20):
+skips a key that repeats the one before. Prediction's screen follows the same
+way: the opponent waits a tick when the states come late, and steps over one
+when they stay well ahead (step 20):
 
 ```
 build/msvc/src/app/Release/latency_app.exe --method prediction --pace follow --rtt 50 --rtt-change 200@20

@@ -4,9 +4,11 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "bots/random_inputs.hpp"
+#include "methods/prediction.hpp"
 #include "methods/server.hpp"
 #include "methods/session.hpp"
 
@@ -250,5 +252,175 @@ TEST_CASE("prediction's server comes back when the round trip drops") {
         CHECK(metrics.pace_skips >= 4);
         CHECK(metrics.pace_skips <= 5);
         CHECK(follow.screen(player) == follow.server_state());
+    }
+}
+
+// Prediction's client: the tick it shows the opponent at.
+
+namespace {
+
+struct Shown {
+    std::vector<std::uint32_t> ticks;  // The opponent's tick on screen, by client tick.
+    methods::ClientMetrics metrics;
+};
+
+// The server sends state n at tick n; it arrives at the tick `arrival(n)`
+// returns (no arrival: lost). In the states `fired` says, the opponent fires.
+Shown show(methods::Pace pace, int count, const std::function<std::optional<int>(int)>& arrival,
+           const std::function<bool(int)>& fired = [](int) { return false; }) {
+    methods::Settings settings;
+    settings.pace = pace;
+    methods::PredictionClient client(0, settings);
+    std::vector<std::vector<protocol::StateMessage>> arriving(static_cast<std::size_t>(count + 1));
+    for (int n = 1; n <= count; ++n) {
+        const std::optional<int> at = arrival(n);
+        if (at && *at <= count) {
+            protocol::StateMessage message{.state = sim::initial_state()};
+            message.state.tick = static_cast<std::uint32_t>(n);
+            message.state.shots[1].fired = fired(n);
+            arriving[static_cast<std::size_t>(*at)].push_back(message);
+        }
+    }
+    Shown shown;
+    for (int now = 1; now <= count; ++now) {
+        client.update(static_cast<std::uint32_t>(now), {},
+                      arriving[static_cast<std::size_t>(now)]);
+        shown.ticks.push_back(client.screen().opponent_tick);
+    }
+    shown.metrics = client.metrics();
+    return shown;
+}
+
+// Ticks between the newest state sent and the one shown, at the end.
+int final_age(const Shown& shown) {
+    return static_cast<int>(shown.ticks.size()) - static_cast<int>(shown.ticks.back());
+}
+
+// The mean delay of the last key changes of `player` seen by the opponent.
+double last_opponent_delay(const methods::Session& game, int player) {
+    const std::vector<int>& delays = game.metrics(player).opponent_delays;
+    constexpr std::size_t kLast = 50;
+    REQUIRE(delays.size() > kLast);
+    double sum = 0;
+    for (std::size_t i = delays.size() - kLast; i < delays.size(); ++i) {
+        sum += delays[i];
+    }
+    return sum / kLast;
+}
+
+}  // namespace
+
+TEST_CASE("the opponent waits when states arrive later, and is then shown on time") {
+    const auto later = [](int n) { return std::optional<int>(n < 100 ? n : n + 5); };
+    const Shown once = show(methods::Pace::kOnce, 400, later);
+    // From then on, no state is ever here when it is to be shown.
+    CHECK(once.metrics.opponent_holds > 290);
+    CHECK(once.metrics.pace_holds == 0);
+
+    const Shown follow = show(methods::Pace::kFollow, 400, later);
+    // 5 ticks later, of which interpolation takes 3: two waits.
+    CHECK(follow.metrics.pace_holds == 2);
+    CHECK(follow.metrics.opponent_holds == 0);
+    CHECK(follow.metrics.pace_steps == 0);
+    CHECK(std::ranges::is_sorted(follow.ticks));
+    CHECK(final_age(follow) == 5);
+}
+
+TEST_CASE("the opponent comes closer to the present when states arrive sooner, slowly") {
+    const auto sooner = [](int n) { return std::optional<int>(n < 100 ? n + 6 : n); };
+    CHECK(final_age(show(methods::Pace::kOnce, 700, sooner)) == 9);
+
+    const Shown follow = show(methods::Pace::kFollow, 700, sooner);
+    CHECK(follow.metrics.pace_steps == 6);
+    CHECK(follow.metrics.pace_holds == 0);
+    CHECK(final_age(follow) == 3);
+    // One tick stepped over at a time, at least one look apart.
+    std::vector<std::size_t> stepped_at;
+    for (std::size_t i = 7; i < follow.ticks.size(); ++i) {
+        const std::uint32_t step = follow.ticks[i] - follow.ticks[i - 1];
+        if (step == 2) {
+            stepped_at.push_back(i);
+        } else if (follow.ticks[i - 1] > 0) {
+            CHECK(step == 1);
+        }
+    }
+    REQUIRE(stepped_at.size() == 6);
+    for (std::size_t i = 1; i < stepped_at.size(); ++i) {
+        CHECK(stepped_at[i] - stepped_at[i - 1] >= methods::PredictionClient::kPaceCheckTicks);
+    }
+}
+
+TEST_CASE("a tick where the opponent fires is never stepped over") {
+    const auto sooner = [](int n) { return std::optional<int>(n < 100 ? n + 6 : n); };
+    CHECK(show(methods::Pace::kFollow, 700, sooner, [](int) { return true; }).metrics.pace_steps ==
+          0);
+    // Fires on all ticks but one in 7: each step waits for one of those.
+    const auto most = [](int n) { return n % 7 != 0; };
+    const Shown follow = show(methods::Pace::kFollow, 700, sooner, most);
+    CHECK(follow.metrics.pace_steps == 6);
+    for (std::size_t i = 1; i < follow.ticks.size(); ++i) {
+        if (follow.ticks[i - 1] > 0 && follow.ticks[i] == follow.ticks[i - 1] + 2) {
+            CHECK((follow.ticks[i] - 1) % 7 == 0);
+        }
+    }
+}
+
+TEST_CASE("a lost state is filled in, not waited for") {
+    const auto lose_50 = [](int n) { return n == 50 ? std::nullopt : std::optional<int>(n); };
+    const Shown follow = show(methods::Pace::kFollow, 200, lose_50);
+    CHECK(follow.metrics.pace_holds == 0);
+    CHECK(follow.metrics.opponent_interpolated == 1);
+}
+
+TEST_CASE("a stall moves the opponent back at most kMaxHoldRun ticks") {
+    const auto stall = [](int n) { return std::optional<int>(n >= 100 && n < 130 ? 130 : n); };
+    const Shown follow = show(methods::Pace::kFollow, 135, stall);
+    CHECK(follow.metrics.pace_holds == methods::PredictionClient::kMaxHoldRun);
+    CHECK(std::ranges::is_sorted(follow.ticks));
+    CHECK(final_age(follow) == 3 + methods::PredictionClient::kMaxHoldRun);
+}
+
+TEST_CASE("the opponent catches up with states that all come much later") {
+    // More than interpolation and one run of waits can take.
+    const auto later = [](int n) { return std::optional<int>(n < 100 ? n : n + 20); };
+    const Shown follow = show(methods::Pace::kFollow, 400, later);
+    CHECK(follow.metrics.pace_holds == 17);
+    CHECK(follow.metrics.opponent_holds < 20);
+    CHECK(final_age(follow) == 20);
+}
+
+TEST_CASE("prediction shows the opponent as late as the new round trip asks") {
+    const auto play = [](std::chrono::milliseconds from, std::chrono::milliseconds to,
+                         methods::Pace pace) {
+        auto game =
+            std::make_unique<methods::Session>(route_change(from, to), 1, prediction(pace));
+        play_match(*game);
+        return game;
+    };
+    const auto at_50 = play(50ms, 50ms, methods::Pace::kFollow);
+    const auto at_200 = play(200ms, 200ms, methods::Pace::kFollow);
+    const auto stuck = play(200ms, 50ms, methods::Pace::kOnce);
+    const auto down = play(200ms, 50ms, methods::Pace::kFollow);
+    const auto up = play(50ms, 200ms, methods::Pace::kFollow);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        CAPTURE(player);
+        CHECK(last_opponent_delay(*stuck, player) >= last_opponent_delay(*at_50, player) + 8);
+        CHECK(last_opponent_delay(*down, player) <= last_opponent_delay(*at_50, player) + 1);
+        CHECK(last_opponent_delay(*up, player) <= last_opponent_delay(*at_200, player) + 1);
+        CHECK(down->client_metrics(player).pace_steps >= 4);
+        CHECK(down->client_metrics(player).pace_steps <= 5);
+        CHECK(down->client_metrics(player).pace_holds == 0);
+        // The states come 4.5 ticks later, of which interpolation takes 3.
+        CHECK(up->client_metrics(player).pace_holds >= 1);
+        CHECK(up->client_metrics(player).pace_holds <= 2);
+        CHECK(up->client_metrics(player).opponent_holds == 0);
+        CHECK(up->metrics(player).opponent_jumps == 0);
+        CHECK(down->metrics(player).opponent_jumps == 0);
+        // Nothing moves on a network that does not change.
+        CHECK(at_50->client_metrics(player).pace_holds == 0);
+        CHECK(at_50->client_metrics(player).pace_steps == 0);
+        CHECK(stuck->client_metrics(player).pace_steps == 0);
+        CHECK(up->screen(player) == up->server_state());
+        CHECK(down->screen(player) == down->server_state());
     }
 }

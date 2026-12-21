@@ -59,7 +59,8 @@ inline constexpr const char* kUsage =
     "  --adapt once     adaptive, slow bullets: delay chosen once after a second, or\n"
     "                   follow: looked at again every second\n"
     "  --pace once      naive and prediction: the server keeps the pace of the first\n"
-    "                   keys, or follow: late keys wait, early ones skip a repeat\n"
+    "                   keys, or follow: late keys wait, early ones skip a repeat;\n"
+    "                   prediction shows the opponent by the same rule\n"
     "  --history 8      ticks of keys each key message carries, 1 to 8\n"
     "  --weapon bullets slow bullets, or hitscan: an instant shot along the aim\n"
     "  --arena open     open, walls, peek (one corner) or crossing (an open lane)\n";

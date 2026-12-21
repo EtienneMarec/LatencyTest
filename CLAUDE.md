@@ -68,7 +68,8 @@ it shows.
   sweeps into docs/data/step18-routes.csv and step18-trace.csv (must not change);
   `python scripts/route_table.py` prints their tables
 - Server pace (step 20): `--pace once|follow` (once by default) for naive and prediction: with
-  follow, the server waits for late keys and skips a repeated key when they run ahead
+  follow, the server waits for late keys and skips a repeated key when they run ahead, and
+  prediction's client moves the tick it shows the opponent at the same way
 - Heavier game (step 19): `latency_bench --crowd` times a tick and each rollback depth with 0
   to 4,096 bodies beside the game (src/bench, benchmarks only) into docs/data/step19-cost.csv
   (times: changes at every run); `python scripts/crowd_table.py [--loss 5]` crosses it with

@@ -49,6 +49,11 @@ struct ClientMetrics {
     // Prediction: ticks where the opponent was shown between two states
     // received, because the state of that tick was lost or late.
     int opponent_interpolated = 0;
+    // Prediction under Pace::kFollow: ticks by which the opponent was moved
+    // back, because the state to show had not arrived, and forward, because
+    // the states stayed well ahead.
+    int pace_holds = 0;
+    int pace_steps = 0;
     // Rollback: for each return to the past, the number of ticks played again.
     std::vector<int> rollbacks;
     // Rollback: ticks where the player waited instead of playing a tick,
