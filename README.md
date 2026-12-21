@@ -92,12 +92,17 @@ peeker's advantage and the reading notes against the measures are in
 - **A simulated network.** Losses, jitter, bursts and stalls follow the model
   of the simulated network; a real one differs.
 
-## What I would do next
+## Next steps
 
-- Play it by hand, two people on two machines, and set the feel against the
-  numbers.
-- Run the UDP matches between two machines on different networks.
-- Give the game a heavier state, to find how deep a rollback can go in 16 ms.
+- **Matches by hand:** two people on two machines, with how each method
+  feels set against the numbers.
+- **UDP across the internet:** the same matches between two machines on
+  different networks.
+- **A heavier state:** how deep a rollback can go in 16 ms once a tick costs
+  more than two circles.
+- **Smoothing in duels:** whether the next correction, arriving before the
+  glide ends, explains the rest of what smoothing removes (likely, not
+  measured; [journal](docs/journal.md#2026-12-21-why-smoothing-adds-jumps-with-random-bots-and-removes-them-in-duels)).
 
 ## Build and run
 
