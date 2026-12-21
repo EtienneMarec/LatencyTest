@@ -11,6 +11,13 @@
 // kinds of bots. Its rows add the network's burst and stalls, and the longest
 // time a screen went without a newer key of the opponent.
 //
+// With --adaptive, plays prediction, rollback with input delays 0 to 3 and
+// adaptive with guess budgets 0 to 3 and smoothing over 0, 3 and 6 ticks, at
+// round trips of 30, 100, 150 and 200 ms (5% loss, the target jitter), seeds 1
+// to 8, both kinds of bots. Its rows add the budget, the smoothing, the delay
+// each peer ended with, the round trip it measured and how far glides showed
+// the opponent from their place.
+//
 // --timing <file> also writes how long each machine worked per tick, as CSV.
 // Those times change from one run to the next; the main CSV does not.
 //
@@ -55,6 +62,27 @@ struct SpikeNetwork {
 };
 constexpr SpikeNetwork kSpikeNetworks[] = {{1, 0}, {2, 0}, {4, 0}, {8, 0},
                                            {1, 100}, {1, 300}, {1, 500}};
+// The settings of --adaptive.
+struct AdaptiveCell {
+    methods::Method method;
+    int delay_ticks;   // Rollback: the delay; adaptive: the first one.
+    int budget_ticks;  // Adaptive only.
+    int smooth_ticks;  // Adaptive only.
+};
+std::vector<AdaptiveCell> adaptive_cells() {
+    std::vector<AdaptiveCell> cells{{methods::Method::kPrediction, 2, 2, 0}};
+    for (int delay = 0; delay <= 3; ++delay) {
+        cells.push_back({methods::Method::kRollback, delay, 2, 0});
+    }
+    for (int budget = 0; budget <= 3; ++budget) {
+        for (const int smooth : {0, 3, 6}) {
+            cells.push_back({methods::Method::kAdaptive, 2, budget, smooth});
+        }
+    }
+    return cells;
+}
+constexpr int kAdaptiveRoundTrips[] = {30, 100, 150, 200};
+
 // Enough for the last packets to arrive once the match is over.
 constexpr int kDrainTicks = 120;
 
@@ -81,7 +109,7 @@ Expected expected(const cli::Options& options) {
     if (settings.method == methods::Method::kNaive) {
         return {naive, naive};
     }
-    if (settings.method == methods::Method::kRollback) {
+    if (methods::peer_to_peer(settings.method)) {
         const long long delay = settings.input_delay_ticks;
         return {milliseconds(static_cast<double>(delay)),
                 milliseconds(static_cast<double>(std::max(one_way_ticks, delay)))};
@@ -143,7 +171,7 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
         std::vector<std::int64_t> all;
         for (const methods::WorkSample& sample : samples) {
             all.push_back(sample.nanoseconds);
-            if (options.settings.method == methods::Method::kRollback) {
+            if (methods::peer_to_peer(options.settings.method)) {
                 by_replayed[sample.replayed_ticks].push_back(sample.nanoseconds);
             }
         }
@@ -170,7 +198,7 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
 }
 
 void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
-          bool network_columns = false) {
+          bool network_columns = false, bool adaptive_columns = false) {
     methods::Session game(options.conditions[0], options.seed, options.settings);
     if (timing != nullptr) {
         game.time_work(steady_nanoseconds);
@@ -225,7 +253,7 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
         append(rollbacks, client.rollbacks);
         limit_waits += client.limit_waits;
         sync_waits += client.sync_waits;
-        if (options.settings.method == methods::Method::kRollback) {
+        if (methods::peer_to_peer(options.settings.method)) {
             desync = std::max(desync, game.peer(player).desync_tick().value_or(0));
         }
     }
@@ -276,6 +304,39 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
                     static_cast<long long>(c.spike_every.count() / 1000),
                     static_cast<long long>(c.spike_length.count() / 1000), milliseconds(freeze));
     }
+    if (adaptive_columns) {
+        // Empty where the method has no such thing.
+        const bool peers = methods::peer_to_peer(settings.method);
+        const bool adapts = settings.method == methods::Method::kAdaptive;
+        std::vector<int> trips;
+        std::vector<double> glides;
+        std::size_t changes = 0;
+        std::string delays;
+        for (int player = 0; player < sim::kPlayerCount && peers; ++player) {
+            const methods::ClientMetrics& client = game.client_metrics(player);
+            append(trips, client.round_trips);
+            append(glides, client.glide_offsets);
+            changes += client.delay_changes.size();
+            delays += (player == 0 ? "" : " ") + std::to_string(game.peer(player).input_delay());
+        }
+        const Summary trip = summarize(trips, 1.0);
+        const Summary glide = summarize(glides, 1.0);
+        const auto number = [](bool shown, double value, const char* format) {
+            char text[32] = "";
+            if (shown) {
+                std::snprintf(text, sizeof text, format, value);
+            }
+            return std::string(text);
+        };
+        std::printf(",%s,%s,%s,%s,%s,%s,%s,%s",
+                    number(adapts, settings.guess_budget_ticks, "%.0f").c_str(),
+                    number(adapts, settings.smooth_ticks, "%.0f").c_str(), delays.c_str(),
+                    number(adapts, static_cast<double>(changes), "%.0f").c_str(),
+                    number(adapts, trip.median, "%.0f").c_str(),
+                    number(adapts, static_cast<double>(glides.size()), "%.0f").c_str(),
+                    number(adapts, glide.median, "%.1f").c_str(),
+                    number(adapts, glide.max, "%.1f").c_str());
+    }
     std::printf("\n");
     if (timing != nullptr) {
         write_timing(*timing, options, aim, game);
@@ -290,6 +351,7 @@ int main(int argc, char** argv) {
     bool sweep = false;
     bool grid = false;
     bool spikes = false;
+    bool adaptive = false;
     bool aim = false;
     const char* timing_path = nullptr;
     bool ok = true;
@@ -301,6 +363,8 @@ int main(int argc, char** argv) {
             grid = true;
         } else if (flag == "--spikes") {
             spikes = true;
+        } else if (flag == "--adaptive") {
+            adaptive = true;
         } else if (flag == "--aim") {
             aim = true;
         } else if (flag == "--timing") {
@@ -316,15 +380,19 @@ int main(int argc, char** argv) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
-    if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) > 1 ||
+    if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) > 1 ||
         !cli::same_network(*options)) {
         std::fprintf(stderr,
-                     "usage: latency_delay_tool [--sweep | --grid | --spikes] [--aim] [--timing <file>] [options]\n"
+                     "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive] [--aim] [--timing <file>]\n"
+                     "       [options]\n"
                      "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
                      "            random and aiming bots (--aim and --seed are then ignored)\n"
                      "  --spikes  every method at the target conditions, with losses in bursts\n"
                      "            and stalls, seeds 1 to 8, both kinds of bots\n"
+                     "  --adaptive  prediction, rollback with delays 0 to 3, adaptive with guess\n"
+                     "            budgets 0 to 3 and smoothing 0, 3 and 6, at 30, 100, 150 and\n"
+                     "            200 ms round trip, seeds 1 to 8, both kinds of bots\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
@@ -347,7 +415,10 @@ int main(int argc, char** argv) {
                 "delay_ticks,rollback_limit,rollbacks,replayed_ticks,rollback_mean_ticks,"
                 "rollback_max_ticks,limit_waits,sync_waits,desync_tick,opp_jump_median_px,"
                 "opp_jump_mean_px,opp_jump_max_px%s\n",
-                spikes ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms" : "");
+                spikes     ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms"
+                : adaptive ? ",guess_budget_ticks,smooth_ticks,delay_end_ticks,delay_changes,"
+                             "round_trip_median_ticks,glided_ticks,glide_median_px,glide_max_px"
+                           : "");
     if (grid) {
         constexpr methods::Method kMethods[] = {methods::Method::kNaive,
                                                 methods::Method::kPrediction,
@@ -387,6 +458,26 @@ int main(int argc, char** argv) {
                         }
                         cell.seed = seed;
                         play(cell, aiming, timing, true);
+                    }
+                }
+            }
+        }
+    } else if (adaptive) {
+        for (const AdaptiveCell& setting : adaptive_cells()) {
+            for (const int rtt : kAdaptiveRoundTrips) {
+                for (const bool aiming : {false, true}) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = *options;
+                        cell.settings.method = setting.method;
+                        cell.settings.input_delay_ticks = setting.delay_ticks;
+                        cell.settings.guess_budget_ticks = setting.budget_ticks;
+                        cell.settings.smooth_ticks = setting.smooth_ticks;
+                        for (net::Conditions& c : cell.conditions) {
+                            c = net::kTargetConditions;
+                            c.latency = std::chrono::microseconds(rtt * 500);
+                        }
+                        cell.seed = seed;
+                        play(cell, aiming, timing, false, true);
                     }
                 }
             }
