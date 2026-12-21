@@ -189,4 +189,9 @@ measured budget. Then the docs.
 
 ## Done
 
-(nothing yet)
+- Part A (3bda314, 321d9af): the replay gives back every shown position and
+  jump count; the counterfactual answers the question (corrections arriving
+  during a glide account for most of what smoothing removes in duels). The
+  per-correction rates of the first entry were the wrong measure. Found on
+  the way: one opponent jump per screen counted at the first frame in peek
+  and crossing (left as it is).
