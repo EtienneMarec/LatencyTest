@@ -220,6 +220,16 @@ Done on 2026-12-21.
 
 ## Step 15: a space-time diagram of one shot
 
+**Refinements** (see the journal, step 15):
+- Packets are matched by a 4-byte number added while tracing, taken off
+  before reading: matching by bytes failed when the same bytes were sent
+  twice. `trace()` must be called before the first tick.
+- The screens' "hit shown" is the tick their score changes; the cover band
+  stops at the hit (a new round starts there).
+- The rollback diagram shows that seed's first hit (ticks 250 to 272): there
+  is no shot at 141 under rollback.
+- The traces are kept in `docs/data/step15-*.csv` and remade by measure.py.
+
 **Question.** The video of step 12 shows what each screen shows. It does not
 show why: which packet carried the shot, when the server played it, which
 state brought the hit back. A space-time diagram does: one vertical line per
@@ -244,6 +254,8 @@ showcase.
   twice; tracing changes no state hash (the match with and without tracing
   ends on the same hash).
 
+Done on 2026-12-21.
+
 ### Task 2: the diagram
 
 - `latency_hit_tool --trace <from>,<to> [options]` prints the trace as CSV.
@@ -257,6 +269,8 @@ showcase.
   160): `present`, `rewind` 1,000 ms, and rollback on the same seed as a
   contrast (no server: two columns). Into `docs/media/step15-*.png`.
 
+Done on 2026-12-21.
+
 ### Task 3: write-up
 
 - Check: the ticks on each diagram match `--hits` and the step 12 video
@@ -265,6 +279,8 @@ showcase.
 
 **Check.** The five CSVs unchanged; tracing off by default and costs nothing
 when off.
+
+Done on 2026-12-21.
 
 ## Step 16: a better rollback
 

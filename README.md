@@ -47,6 +47,7 @@ At 150 ms round trip and 5% loss:
 | 12 | Write-up: the disputed hits, the window plays duels, a video, the reading notes against the measures | `latency_hit_tool --hits` lists one match's shots and hits by tick, and the window's images show each at that tick; [video](docs/media/step12-disputed.mp4); [section below](#hit-registration); [notes against the measures](docs/research/hit-registration.md#what-the-measures-showed) |
 | 13 | The peeker's advantage in ms: how much later the holder's screen shows the peeker than the peeker's screen shows the holder | 704 bot duels in `peek` (23,582 rounds), remade byte for byte by four builds; prediction: 116 ms at 30/30, 250 ms at 150/150, the peeker's one way + server buffer + the holder's one way + interpolation to within a tick, 83 ms on a perfect network; 30/200 and 200/30 both 216 ms; rollback 0 ms at equal pings, 33 ms against the low-ping peer that time sync makes wait; [chart](docs/media/step13-peek.png) |
 | 14 | Losses in bursts and lag spikes in the simulated network; the longest time a screen goes without news of the opponent | 336 bot matches and 672 duels remade byte for byte; found and fixed a rollback hang: more than 7 lost messages in a row lost inputs for good, so messages now carry an acknowledgement and resend what is missing; a stall freezes the opponent for its length under naive and prediction, longer under rollback (781 ms for 500 ms), which also freezes the player's own circle; bursts of 8 at the same 5% freeze 513 ms on average; [chart](docs/media/step14-spikes.png), [video](docs/media/step14-spike.mp4) |
+| 15 | A space-time diagram of one shot: every packet, when it was sent and read, lost or copied | `latency_hit_tool --trace` records one match's packets and screens (packets are numbered while tracing, so two with the same bytes are told apart; the match is unchanged); `scripts/timeline.py` draws the step 12 shot under `present`, `rewind` and rollback; its ticks match `--hits` and the step 12 video; [diagram](docs/media/step15-rewind.png), [section below](#hit-registration) |
 
 ## Hit registration
 
@@ -80,6 +81,19 @@ shooter's side to the low ping only. The video shows one shot under both rules:
 top `present` (Red, at 200 ms, sees a hit; refused), bottom `rewind` (Blue, at
 30 ms, is hit 216 ms after reaching cover), slowed 4 times:
 [step12-disputed.mp4](docs/media/step12-disputed.mp4).
+
+The same shot under `rewind`, packet by packet: Red presses at tick 141, the
+packet sent then is lost, the next one reaches the server at 148, the server
+plays the shot at 149, and the first state after it reaches Blue at 151 and
+Red at 156. Blue's screen has shown them in cover since tick 138.
+
+![Space-time diagram of the shot under rewind](docs/media/step15-rewind.png)
+
+Under `present` ([diagram](docs/media/step15-present.png)) the packets are the
+same and the shot misses; under rollback
+([diagram](docs/media/step15-rollback.png)) there is no server: Red's own screen
+shows its hit 2 ticks after the press (the input delay), and Blue's 6 ticks
+after it, when Red's key arrives.
 
 Also measured: a rewind limit in ms covers a different ping in each game, since
 the depth needed is the round trip plus what the game adds (here about 83 ms);

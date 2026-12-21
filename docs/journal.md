@@ -2015,3 +2015,97 @@ commands, and step14-*.csv added to the data that must not change).
 
 **Not checked.** The reading notes (docs/research) say nothing about bursts or
 stalls, so there was nothing to compare with them.
+
+## 2026-12-21: step 15: a space-time diagram of one shot
+
+Plan: [step 15](superpowers/plans/2026-12-20-deepening-plan.md).
+
+**What was added.**
+
+- `Session::trace(from, to)`, called before the first tick. For every packet
+  sent from tick `from` to tick `to`, it records the kind, the machines, the
+  sending tick, the ticks it carries, and every tick it was read. A packet
+  never read is lost, and one read twice was copied by the network. It also
+  records, at each of those ticks, what each screen showed: the rounds its
+  score counts, and whether it shows its own player hidden from the other.
+- `latency_hit_tool --trace <from>,<to> [options]` prints that as CSV, with
+  the shots and hits taken of `--hits` in those ticks.
+- `scripts/timeline.py` draws it: one line per machine, time going down,
+  one grey arrow per packet (a lost one stops halfway with a cross). In
+  colour: the first packet to bring the shot's key across and the first state
+  sent after the shot. A band marks the target hidden on their own screen.
+- `scripts/measure.py` remakes the three traces
+  ([`data/step15-*.csv`](data/step15-rewind.csv)) and diagrams
+  ([`media/step15-rewind.png`](media/step15-rewind.png),
+  [`present`](media/step15-present.png),
+  [`rollback`](media/step15-rollback.png)).
+- The shot is step 12's: crossing, 30/200 ms, seed 1, ticks 135 to 160,
+  under `present` and `rewind` 1,000 ms. With rollback, the same seed has no
+  shot there, so its diagram shows its first hit, ticks 250 to 272.
+
+**What the diagrams show.**
+
+- `rewind`: Red presses at tick 141. The packet sent at 141 is lost, and the
+  one sent at 142 carries the press too (each packet repeats the last 8
+  ticks of keys). It reaches the server at 148, and the server plays the
+  shot at 149 (buffer of 2 ticks). The first state sent after it reaches
+  Blue at 151 and Red at 156, the ticks each screen shows the hit. Blue's
+  own screen has shown Blue hidden since tick 138: 13 ticks, the 216 ms of
+  `--hits`.
+- `present`: the same packets, sent and read at the same ticks, but the shot
+  misses at 149.
+- Rollback: Red presses at 257, and its own screen shows the hit at 259, 2
+  ticks later (the input delay). Blue's screen shows it at 263, when Red's
+  key arrives 6 ticks after it was sent.
+
+**Check against step 12.** The ticks are the ones `--hits` gives (press 141,
+played 149, Blue's screen 151) and the ones of the step 12 video (Red's
+screen 156).
+
+**Tests** (tests/trace_test.cpp):
+
+- On a perfect network with 50 ms of latency, every packet of 1,000 traced
+  ticks is read exactly once, 3 ticks after it was sent, for all three
+  methods.
+- At the target conditions with 20% copies, the trace has exactly as many
+  packets, losses and copies as the network counted.
+- A whole match gives the same final state and screens with and without
+  tracing.
+- A trace of 10 ticks keeps the 40 packets sent in them, and 20 screens.
+
+**Failures.**
+
+1. First, received packets were matched to sent ones by their bytes. The
+   counts were off (780 lost against 736), because the same bytes are sent
+   more than once: the server repeats its last state after the match ends,
+   and a waiting rollback peer repeats its message. Now, while tracing, each
+   packet ends with 4 more bytes, its number, which are taken off before the
+   packet is read. The simulated network's luck does not depend on the size,
+   and the test of an unchanged match passes.
+2. The counts were then still a few packets off: the packets sent in the last
+   traced ticks were still on their way when the test stopped. The test now
+   reads the network's counts at the last traced tick (losses and copies are
+   decided when a packet is sent), then plays 2 s more.
+3. The trace was committed with a clang-cl error (a designated initializer
+   without `received_ticks`, refused with -Werror). My check filtered out
+   every line containing "Werror", to drop CMake's "Testing if -Werror=...
+   can be used" lines. That also hid the real error, and ctest went on
+   testing the old clang-cl binaries. It was found when the clang-cl tool did
+   not know `--trace`, and fixed in its own commit. The filter now drops only
+   "Testing if" lines. The step 14 clang-cl build was checked: its binary
+   produced the step 14 CSVs, so it had compiled.
+
+**Cost when off.** One comparison per packet sent or read. Not timed.
+
+**Proof.** The three traces are the same bytes from the MSVC and clang-cl
+builds. The CSVs of steps 7 to 14 are unchanged, and redrawing the older
+charts gives the same files. All 4 builds pass their tests, with clang-cl
+rebuilt this time.
+
+Made with:
+
+```
+latency_hit_tool --trace 135,160 --arena crossing --rtt 30,200 --loss 5 --seed 1 --method prediction --hit-rule rewind --rewind-limit 1000 > docs/data/step15-rewind.csv
+python scripts/timeline.py docs/data/step15-rewind.csv docs/media/step15-rewind.png --rtt 30,200 --title "..."
+python scripts/measure.py --plots-only    # all three
+```
