@@ -4,7 +4,7 @@ Status: approved on 2026-12-18. Steps 9 and 10 are done; step 11 is under
 way (tasks 1 and 2 done). Where the work departed from this design, the
 journal says so (for instance the round start freeze, added on 2026-12-19).
 Reading notes behind it:
-[docs/research/hit-registration.md](../../research/hit-registration.md).
+[docs/research/hit-registration.md](../research/hit-registration.md).
 
 ## Intent
 

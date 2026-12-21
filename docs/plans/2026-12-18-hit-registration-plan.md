@@ -1,6 +1,6 @@
 # Hit registration: implementation plan
 
-Design: [specs/2026-12-18-hit-registration-design.md](../specs/2026-12-18-hit-registration-design.md).
+Design: [2026-12-18-hit-registration-design.md](2026-12-18-hit-registration-design.md).
 Step 9 is detailed task by task; steps 10 to 12 are outlined and get their own
 detailed plan when step 9 is approved.
 
