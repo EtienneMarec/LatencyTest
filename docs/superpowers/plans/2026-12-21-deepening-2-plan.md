@@ -153,39 +153,52 @@ Two circles cost about 1 µs a tick, so rollback never runs short of time
 here; in a real game each tick replayed costs far more, which is what limits
 rollback.
 
-### Task 19.1: a crowd in the game
+### Task 19.1: a crowd beside the game, for the benchmarks
 
-A rule `crowd` (0 by default): that many extra bodies moving in straight
-lines and bouncing off the arena's walls, integers only, in the state (fixed
-array, the state stays trivially copyable), hashed field by field, the first
-`crowd` of them only. They touch nothing: players, bullets and shots ignore
-them, so a match plays the same whatever the crowd, and only its cost
-changes. **First measure, before going on:** with crowd 0 every hash and
-every CSV must stay byte for byte, and the larger state must not slow the
-tests or the step 7 timings by more than a few percent. If it does, stop and
-bring the numbers to the user before choosing another design (for example a
-separate heavy state used only by the benchmarks).
+Measured first, as this plan asked: a body array inside `sim::State`, never
+moved, costs nothing measurable at 64 bodies (1 KB), but at 256 bodies (4 KB)
+the tests take 15.5 s instead of 8.5 s and the step 7 grid 38 s instead of
+22 s: rollback copies the state every tick. Bodies in straight lines cost a
+few nanoseconds each, so a tick of a few milliseconds would need about a
+million of them. The user chose a separate heavy state used only by the
+benchmarks; the game, its state and every CSV stay as they are.
 
-Proof: tests that the crowd changes no match (same hits, same keys played)
-and that both peers keep the same hash with a crowd; all four builds.
+`src/bench` (library `latency_crowd`, linked to `latency_sim` only): a
+`World` is a game state plus N bodies that move in straight lines, bounce off
+the arena's edges and off each other (every pair is checked each tick, so the
+cost grows as N squared, like a real game's physics), integers only. The game
+part is stepped by `sim::step` with the same keys, so it is exactly the game.
+`hash_world` hashes field by field. A `bench::Rollback` keeps the last 32
+worlds as `RollbackPeer` keeps its states, and can go back d ticks and play
+them again, so that a rollback costs what it would in a game whose state
+carries the crowd.
+
+Proof: tests that the same keys give the same world, that going back and
+playing again gives back the world played straight, that the game part has
+the hashes of a game without a crowd, and that bodies stay in the arena and
+collide; nothing in `src/sim`, `src/methods` or the CSVs changes; a first
+timing of a tick against N; all four builds.
 
 ### Task 19.2: the cost and the budget
 
-`latency_bench --crowd N` measures the cost of a tick and of a rollback of
-each depth for N from 0 to a size where a tick costs a few milliseconds.
-Then real matches with a crowd, at 30 to 200 ms: the work per frame of each
-machine (a normal tick plus the ticks played again), and the share of frames
-above 16.7 ms (60 frames a second). Proof: `docs/data/step19-*.csv`, a chart
-of the deepest rollback that fits in a frame against the crowd, set against
-the rollback depths the step 7 grid needs at each round trip.
+`latency_bench --crowd` measures, for N from 0 to where a tick costs several
+milliseconds, a tick (step and save) and a rollback of each depth 1 to 16.
+The simulated match does not depend on how long the computer takes, so a
+match with a crowd plays exactly as the same match without it: each frame's
+work is its ticks, played and played again, times the cost at N. The step 7
+grid's matches give how many frames play 0, 1, 2... ticks again (counts, not
+times, so the same at every run: to be checked, or written to their own CSV).
+Proof: `docs/data/step19-*.csv`, the share of frames above 16.7 ms at each
+round trip and N, and a chart of the deepest rollback that fits in a frame
+against N, set against the depths the grid needs at each round trip.
 
 ### Task 19.3: what to do over budget
 
 At the crowd where frames start to run over: compare a lower rollback limit
 (the game waits instead) with more input delay (fewer ticks to play again),
-by frames over budget, freezes and the opponent's key delay. Proof: the
-table; the journal and the README's "A tiny game" limit updated with the
-measured budget. Then the docs.
+by frames over budget (from each setting's replay counts, as in 19.2),
+freezes and the opponent's key delay. Proof: the table; the journal and the
+README's "A tiny game" limit updated with the measured budget. Then the docs.
 
 ## Done
 
@@ -224,3 +237,8 @@ measured budget. Then the docs.
   more opponent jumps, the guess budget's trade. After 5 s it plays as if
   the match had started on the new route. Prediction cannot take a rise:
   every key after it is missing. `once` stays the default.
+- Task 19.1: the crowd inside `sim::State` was measured and dropped (256
+  empty bodies made the tests and the step 7 grid 75 to 80% slower); a
+  separate `bench::World` (src/bench, library `latency_crowd`) carries the
+  game and N bodies bouncing off each other, with `bench::Rollback`. Five
+  tests; a tick costs 0.85 ms at 1,024 bodies and 3.5 ms at 2,048.

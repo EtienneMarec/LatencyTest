@@ -3106,3 +3106,69 @@ comparison above going the same way: up, `follow` jumps less than `once`
 against 0.40, 1.90 against 0.29).
 `once` stays the default, so step 16's data stays as it was; `follow` is
 what a real match on a changing route would want.
+
+## 2026-12-21: step 19, task 19.1: a crowd beside the game
+
+**Why.** Two circles cost about 1 µs a tick, so rollback never runs short of
+time here (step 7: going back 16 ticks takes 0.8 µs, 0.005% of a frame). In a
+real game each tick played again costs far more, and that is what limits
+rollback. Step 19 gives the game a cost per tick that can be turned up.
+
+**Tried first and dropped: the crowd inside `sim::State`.** The plan asked to
+measure this before going on. A fixed array of bodies in the state, never
+moved nor hashed, every match played as before (the step 7 grid's CSV did
+not change by a byte), in Release:
+
+| state | tests | step 7 grid | work per tick, rollback client |
+|---|---|---|---|
+| as it is (about 420 bytes) | 8.4 to 8.7 s | 22 s | 1.85 µs |
+| + 64 bodies (1 KB) | 7.5 to 8.3 s | 18 to 20 s | 1.47 µs |
+| + 256 bodies (4 KB) | 15.2 to 15.9 s | 37 to 40 s | 2.90 µs |
+
+(3 runs of the tests, 2 of the grid; the work per tick is the mean at 150 ms
+and 5% loss.) 64 bodies are lost in the noise, 256 make everything 75 to 80%
+slower with an empty crowd: rollback copies the state at every tick, the
+server and prediction keep 64 of them. And bodies moving in straight lines
+cost a few nanoseconds each, so reaching a few milliseconds a tick would
+take about a million of them. No array inside the state gets there without
+slowing every match.
+
+**What was built instead.** A heavier world for the benchmarks only
+(`src/bench`, library `latency_crowd`; the game never links it): a
+`bench::World` is a game state plus N bodies that move in straight lines,
+bounce off the arena's edges, and bounce off each other: every pair is
+checked at every tick, so the cost grows as N squared, as a game's physics
+does without a grid. Two bodies that touch and move towards each other swap
+their velocities; integers only. The game part is stepped by `sim::step`
+with the same keys: it is the game. A `bench::Rollback` keeps the last 32
+worlds as `RollbackPeer` keeps its states, every slot sized from the start
+so that saving copies and never allocates, and goes back d ticks by
+restoring one and playing (and saving) every tick again.
+
+Nothing in `src/sim`, `src/methods` or the tools changed, so no CSV can.
+
+**Checked:** five tests. The same keys give the same world for 600 ticks,
+and another seed another crowd. A full match of each weapon with 200 bodies
+keeps the game's hash at every tick, rounds included. 500 bodies stay in the
+arena, with speeds that never reach 0 nor grow, and bounce off each other.
+Going back 1 to 31 ticks every 7 ticks and playing again gives back, every
+time, the world played straight. An empty crowd plays the game alone.
+Four builds without a warning, ctest 4/4.
+
+**First timing** (Release, random bots, a mean over 600 ticks, 120 from 2,048
+bodies; not a CSV, task 19.2 measures it properly):
+
+| bodies | tick (step and save) | going back 8 ticks |
+|---|---|---|
+| 0 | 0.2 µs | 0.8 µs |
+| 64 | 5 µs | 36 µs |
+| 256 | 62 µs | 0.54 ms |
+| 512 | 0.21 ms | 1.7 ms |
+| 1,024 | 0.85 ms | 7.4 ms |
+| 2,048 | 3.5 ms | 26 ms |
+| 3,072 | 7.9 ms | 69 ms |
+| 4,096 | 15.6 ms | 119 ms |
+
+Doubling the crowd multiplies the cost by 4, as it should. A rollback of 8
+ticks costs about 8 ticks: copying a world is small next to playing it. From
+about 2,000 bodies, going back 8 ticks no longer fits in a 16.7 ms frame.
