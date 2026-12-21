@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +33,10 @@ struct LinkMetrics {
     int own_jumps = 0;
     int opponent_jumps = 0;
     std::vector<double> opponent_jump_sizes;
+    // The game's packets given to the network (hellos aside), lost or not, as
+    // methods::Session counts them.
+    std::int64_t game_packets = 0;
+    std::int64_t game_bytes = 0;
 };
 
 // One player of a rollback match over a real UDP socket. It has no clock: the

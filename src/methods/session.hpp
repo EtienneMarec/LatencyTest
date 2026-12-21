@@ -167,6 +167,23 @@ using WorkClock = std::int64_t (*)();
 
 using PlayerConditions = std::array<net::Conditions, sim::kPlayerCount>;
 
+// What a UDP packet over IPv4 carries on top of its bytes: 20 bytes of IPv4
+// header without options, 8 of UDP header.
+inline constexpr int kUdpIpv4HeaderBytes = 28;
+
+// What one machine sent to another: packets, and bytes as the protocol
+// encodes them (without the 4 bytes tracing adds). Copies made by the network
+// are not counted, lost packets are: they were sent.
+struct Traffic {
+    std::int64_t packets = 0;
+    std::int64_t bytes = 0;
+    std::int64_t largest = 0;  // Bytes of the largest packet.
+
+    // With the IPv4 and UDP headers of every packet.
+    [[nodiscard]] std::int64_t wire_bytes() const { return bytes + kUdpIpv4HeaderBytes * packets; }
+    bool operator==(const Traffic&) const = default;
+};
+
 class Session {
 public:
     // The machines whose work can be timed: the two players', then the server.
@@ -252,6 +269,9 @@ public:
     [[nodiscard]] std::size_t unmeasured_opponent(int player) const {
         return players_[player].waiting_opponent.size();
     }
+    // What machine `from` sent to machine `to` (players 0 and 1, the server
+    // kServerMachine).
+    [[nodiscard]] const Traffic& traffic(int from, int to) const { return traffic_[from][to]; }
     // What happened to the packets this player sent, and to the ones sent to
     // them: by the server, or with rollback by the other peer.
     [[nodiscard]] const net::Stats& stats_to_server(int player) const {
@@ -354,6 +374,7 @@ private:
     std::uint32_t trace_to_ = 0;  // Below trace_from_: tracing is off.
     Trace trace_;
     std::uint32_t packets_sent_ = 0;  // Numbers the packets while tracing is on.
+    std::array<std::array<Traffic, kServerMachine + 1>, kServerMachine + 1> traffic_{};
     // The index in trace_.packets of each traced packet, by its number.
     std::unordered_map<std::uint32_t, std::size_t> traced_packets_;
 };

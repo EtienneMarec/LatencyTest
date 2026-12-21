@@ -18,6 +18,7 @@ add_executable(latency_tests
     snapshot_test.cpp
     stall_test.cpp
     trace_test.cpp
+    traffic_test.cpp
     adaptive_test.cpp
     tick_clock_test.cpp
     udp_test.cpp)

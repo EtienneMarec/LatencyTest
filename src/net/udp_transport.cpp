@@ -109,6 +109,7 @@ void UdpTransport::send(std::span<const std::uint8_t> bytes) {
         return;
     }
     ++stats_.sent;
+    stats_.bytes_sent += sent;
 }
 
 std::optional<Packet> UdpTransport::receive() {

@@ -86,7 +86,10 @@ void PeerLink::poll(net::Time now) {
 
 void PeerLink::tick(sim::PlayerInput pressed) {
     if (const auto message = peer_.begin_tick(pressed)) {
-        impaired_.send(protocol::encode(*message));
+        const std::vector<std::uint8_t> bytes = protocol::encode(*message);
+        ++metrics_.game_packets;
+        metrics_.game_bytes += static_cast<std::int64_t>(bytes.size());
+        impaired_.send(bytes);
     }
     peer_.end_tick(received_);
     received_.clear();

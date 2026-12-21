@@ -29,6 +29,7 @@ inline constexpr std::size_t kMaxPacketSize = 1200;
 
 struct UdpStats {
     int sent = 0;
+    std::int64_t bytes_sent = 0;  // What the system took, without headers.
     int received = 0;
     // Packets dropped on receipt: from another address than the remote one,
     // or too large.

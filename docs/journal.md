@@ -2723,3 +2723,37 @@ are the test that holds.
 
 The README's "Smoothing in duels" next step is removed. No change to the
 game, the methods or the data; the log and the replay were not committed.
+
+## 2026-12-21: step 17, task 17.1: counting the bytes
+
+`Session` now counts, from each machine to each other one, the packets it
+sends and their bytes as `protocol::encode` makes them (the 4 bytes tracing
+adds left out), and the largest packet. Each direction has one kind of
+message: keys to the server, states back, a peer's keys to the other peer.
+On the wire, each packet adds 28 bytes: IPv4 header without options (20)
+and UDP header (8). A packet the network loses is counted (it was sent),
+a copy it makes is not.
+
+**Tests** (`tests/traffic_test.cpp`): on a perfect network, the bytes counted
+equal the sizes worked out by hand from the layouts in
+`protocol/messages.cpp`, packet by packet from the trace (naive: 10 bytes
+plus 7 a tick of keys; rollback: 24 plus 3), largest packet included; at the
+target conditions, the packets counted are the ones the simulated network
+was given, for the four methods; tracing changes neither the match nor the
+count.
+
+**Over real UDP**: `latency_peer` prints `game_packets` and `game_bytes`
+(what it gives the network, as `Session` counts it) and `udp_bytes_sent`
+(what the socket took). One rollback match on this PC, 150 ms and 5% loss
+added, seed 1: player 0 gave 3,663 packets, 236,093 bytes (64.5 a packet,
+largest possible 76); the socket sent 3,542 packets, 228,281 bytes, after
+the added losses and copies. The same match on the simulated network (same
+bots, seed and settings, to 1 s after the end): 3,658 packets, 234,140
+bytes, 64.0 a packet. The 0.7% gap is what each peer sends again: it
+depends on when the other's acknowledgements arrive, which real time
+changes.
+
+Checked on the way: the two peers' totals came out equal on the simulated
+network (234,140 bytes each). Not a fault of the count: their packet
+sizes differ on 1,850 of 3,600 ticks, but what is sent again follows the
+round trip, the same both ways, and the sums meet.

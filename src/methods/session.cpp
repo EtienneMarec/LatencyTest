@@ -483,6 +483,10 @@ void Session::judge_real_tick(const sim::State& before, const sim::State& after,
 
 void Session::send(net::Transport& endpoint, std::vector<std::uint8_t> bytes, char kind,
                    int from, int to, std::uint32_t first_tick, std::uint32_t last_tick) {
+    Traffic& traffic = traffic_[from][to];
+    ++traffic.packets;
+    traffic.bytes += static_cast<std::int64_t>(bytes.size());
+    traffic.largest = std::max(traffic.largest, static_cast<std::int64_t>(bytes.size()));
     if (trace_to_ >= trace_from_) {
         const std::uint32_t number = packets_sent_++;
         for (int shift = 0; shift < 32; shift += 8) {

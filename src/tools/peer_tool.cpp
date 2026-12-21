@@ -256,9 +256,10 @@ int main(int argc, char** argv) {
                 "state_tick,confirmed_tick,final_hash,desync_tick,rollbacks,replayed_ticks,"
                 "rollback_max_ticks,limit_waits,sync_waits,own_jumps,opp_jumps,"
                 "opp_jump_median_px,sent,lost_added,udp_sent,udp_received,udp_ignored,"
-                "udp_errors,seconds,longest_frame_ms,method,delay_end_ticks,delay_changes\n");
+                "udp_errors,seconds,longest_frame_ms,method,delay_end_ticks,delay_changes,"
+                "game_packets,game_bytes,udp_bytes_sent\n");
     std::printf("%d,%.3f,%.0f,%d,%llu,%d,%d,%u,%u,%016llx,%u,%zu,%lld,%d,%d,%d,%d,%d,%.1f,"
-                "%d,%d,%d,%d,%d,%d,%.2f,%.1f,%s,%d,%zu\n",
+                "%d,%d,%d,%d,%d,%d,%.2f,%.1f,%s,%d,%zu,%lld,%lld,%lld\n",
                 arguments->player, arguments->clock_rate,
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0, c.loss_percent,
                 static_cast<unsigned long long>(config.seed), config.settings.input_delay_ticks,
@@ -269,7 +270,9 @@ int main(int argc, char** argv) {
                 median(metrics.opponent_jump_sizes), impaired.sent, impaired.lost, udp.sent,
                 udp.received, udp.ignored, udp.errors,
                 std::chrono::duration<double>(Clock::now() - started).count(), longest_frame_ms,
-                methods::name(config.settings.method), peer.input_delay(), client.delay_changes.size());
+                methods::name(config.settings.method), peer.input_delay(), client.delay_changes.size(),
+                static_cast<long long>(metrics.game_packets), static_cast<long long>(metrics.game_bytes),
+                static_cast<long long>(udp.bytes_sent));
 
     if (arguments->hashes != nullptr && !write_hashes(arguments->hashes, hashes)) {
         std::fprintf(stderr, "cannot write %s\n", arguments->hashes);
