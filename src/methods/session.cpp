@@ -177,8 +177,9 @@ void Session::send_keys(int player, sim::PlayerInput pressed) {
     // The screen the key was pressed on: this tick's update has not run yet.
     message.view_ticks[0] = clients_[player]->screen().opponent_tick;
     message.tick = elapsed_ticks_;
+    const int history = std::clamp(settings_.input_history_ticks, 1, protocol::kInputHistory);
     message.count = static_cast<std::uint8_t>(
-        std::min<std::uint32_t>(elapsed_ticks_, protocol::kInputHistory));
+        std::min<std::uint32_t>(elapsed_ticks_, static_cast<std::uint32_t>(history)));
     send(networks_[player].endpoint(kClient), protocol::encode(message), 'i', player,
          kServerMachine, message.tick - message.count + 1, message.tick);
 }

@@ -141,6 +141,12 @@ struct Settings {
     // Rollback: whether a player that runs ahead of the other waits for it.
     // Off only to measure what it changes.
     bool time_sync = true;
+    // Every method: how many of a player's latest ticks of keys each key
+    // message carries, 1 to protocol::kInputHistory (8, the most). Keys to
+    // the server are lost for good when that many messages in a row are;
+    // a rollback peer also sends again what the other has not acknowledged.
+    // Only what is encoded changes. docs/journal.md, step 17.
+    int input_history_ticks = 8;
 };
 
 inline constexpr int kMaxRollbackLimit = 30;

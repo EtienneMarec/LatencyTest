@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "methods/server.hpp"
+#include "protocol/messages.hpp"
 
 namespace cli {
 
@@ -80,6 +81,9 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             ok = parse(text, methods::kMaxAdaptiveDelay, options.settings.guess_budget_ticks);
         } else if (name == "--smooth") {
             ok = parse(text, 30, options.settings.smooth_ticks);
+        } else if (name == "--history") {
+            ok = parse(text, protocol::kInputHistory, options.settings.input_history_ticks) &&
+                 options.settings.input_history_ticks >= 1;
         } else if (name == "--limit") {
             ok = parse(text, methods::kMaxRollbackLimit, options.settings.rollback_limit) &&
                  options.settings.rollback_limit >= 1;

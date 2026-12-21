@@ -204,7 +204,9 @@ std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput p
     }
     protocol::PeerMessage message;
     message.tick = newest;
-    message.count = static_cast<std::uint8_t>(std::min<std::uint32_t>(newest, protocol::kInputHistory));
+    const int history = std::clamp(settings_.input_history_ticks, 1, protocol::kInputHistory);
+    message.count = static_cast<std::uint8_t>(
+        std::min<std::uint32_t>(newest, static_cast<std::uint32_t>(history)));
     for (std::uint32_t i = 0; i < message.count; ++i) {
         message.inputs[i] = own_[newest - i];
     }

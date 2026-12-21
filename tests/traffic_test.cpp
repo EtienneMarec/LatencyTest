@@ -136,3 +136,49 @@ TEST_CASE("tracing adds bytes to the packets but not to the count") {
         }
     }
 }
+
+// With a shorter history, each message carries fewer ticks of keys: the same
+// layouts as above, with that many ticks at most, unless a peer sends them
+// again.
+TEST_CASE("the history sets how many ticks of keys a message carries") {
+    for (const int history : {1, 2, 4, 8}) {
+        CAPTURE(history);
+        methods::Session naive(net::Conditions{}, 1,
+                               {.method = methods::Method::kNaive, .input_history_ticks = history});
+        methods::Session rollback(net::Conditions{}, 1,
+                                  {.method = methods::Method::kRollback, .input_history_ticks = history});
+        play(naive, kRight);
+        play(rollback, kRight);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            CAPTURE(player);
+            CHECK(naive.traffic(player, kServer).largest == 10 + 7 * history);
+            // A peer also sends again what the other has not acknowledged:
+            // on a perfect network with delay 2, the 3 newest ticks. Below
+            // that, the rest of them follow (4 bytes, then 3 a tick).
+            constexpr int kUnacknowledged = 3;
+            CHECK(rollback.traffic(player, 1 - player).largest ==
+                  (history >= kUnacknowledged ? 24 + 3 * history : 24 + 4 + 3 * kUnacknowledged));
+            // A perfect network: every message arrives, the history is never needed.
+            CHECK(naive.server_metrics(player).missing_inputs == 0);
+        }
+    }
+}
+
+// Keys to the server are only sent again by the history: with one tick, a
+// lost message is a lost key. With 8, losing 8 messages in a row is needed.
+TEST_CASE("with a history of one tick, a lost message loses keys") {
+    for (const int history : {1, 8}) {
+        CAPTURE(history);
+        methods::Session game(net::kTargetConditions, 3,
+                              {.method = methods::Method::kNaive, .input_history_ticks = history});
+        play_random(game, 3);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            CAPTURE(player);
+            if (history == 1) {
+                CHECK(game.server_metrics(player).missing_inputs > 0);
+            } else {
+                CHECK(game.server_metrics(player).missing_inputs == 0);
+            }
+        }
+    }
+}
