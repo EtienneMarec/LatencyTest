@@ -2246,3 +2246,57 @@ conditions and ended with delay 3 after one change, as in the sweep at
 **Not done.** The cost of the longer replays was not timed (`latency_bench`
 measures rollback only): adaptive's rollbacks are never deeper than
 rollback's at delay 0, which step 7 timed.
+
+## 2026-12-21: step 16: adaptive's defaults
+
+The user left the choice of adaptive's defaults to Claude: the values that
+compare best with the other methods. They become a guess budget of 5 (was 2)
+and smoothing over 3 ticks (was 0). Rollback and every dataset are
+unchanged: the sweeps set both values themselves.
+
+**Why not budget 6, the best in the step 16 duels.** Budget 6 gives delay 0
+up to 200 ms, and at 200 ms delay 0 meets the rollback limit (8 ticks of
+guessed keys): the player waits there, and their whole screen freezes for
+the tick. The step 16 sweeps did not count these waits in duels, and stopped
+at 200 ms. Played again for this choice, random bots at the target
+conditions with the round trip changed, seeds 1 to 8, mean per player and
+match (`latency_delay_tool --rtt <ms> --seed <s> --method adaptive
+--guess-budget <b>`): own key delay in ms / ticks waited at the limit.
+
+| Round trip | Rollback 0 | Rollback 2 | Budget 2 | Budget 4 | Budget 5 | Budget 6 |
+|---|---|---|---|---|---|---|
+| 150 ms | 0 / 4 | 33 / 0 | 50 / 0 | 17 / 0 | 0 / 4 | 0 / 4 |
+| 200 ms | 0 / 304 | 33 / 2 | 67 / 0 | 33 / 2 | 17 / 24 | 0 / 299 |
+| 250 ms | 0 / 1,347 | 33 / 91 | 100 / 1 | 67 / 1 | 50 / 6 | 33 / 91 |
+| 300 ms | 0 / 2,642 | 33 / 836 | 100 / 15 | 83 / 16 | 67 / 39 | 50 / 273 |
+
+300 ticks are 5 s frozen in a 60 s match. Duels at equal round trips, peek,
+crossing and walls, seeds 1 to 8, smoothing 3 (`latency_hit_tool --hits
+--rtt <ms> --arena <a> --seed <s> --method adaptive --guess-budget <b>
+--smooth 3`, summed): seen hits refused / hits taken behind cover.
+
+| Round trip | Budget 4 | Budget 5 | Budget 6 |
+|---|---|---|---|
+| 150 ms | 3.5% / 0 | 1.5% / 0 | 1.5% / 0 |
+| 200 ms | 15.6% / 1 | 5.4% / 1 | 4.5% / 4 |
+| 250 ms | 37.2% / 1 | 24.7% / 1 | 15.9% / 7 |
+| 300 ms | 45.8% / 1 | 49.0% / 15 | 26.5% / 3 |
+
+Budget 6 at 150 and 200 ms gives the step 16 figures again (1.5% and 0,
+4.5% and 4), a check of the summing. At 30/30 and 30/200 both ways round,
+budgets 5 and 6 play the same duels, shot for shot (delay 0 for both).
+
+**The choice.** Budget 5 is budget 6 up to 150 ms, the target conditions
+included: delay 0, 1.5% refused. At 200 ms it pays one tick of delay
+(17 ms on the player's own keys) and 0.9 points of refused shots to freeze
+0.4 s a match instead of 5. Beyond 200 ms the trade gets worse, and at
+300 ms no setting is good: budget 5 refuses half the seen hits, budget 6
+freezes 4.5 s a match, rollback with delay 2 freezes 14 s. The 15 hits
+behind cover of budget 5 at 300 ms were not looked into. Smoothing 3: at
+150/150 the opponent jumps 54 times a match instead of 308, for 1.5% of
+seen hits refused (0% without); smoothing 6 shows the opponent too far in
+the past (17 hits behind cover).
+
+**Checked.** A test plays the defaults at the target conditions (delay 0)
+and at 200 ms (delay 1, under 60 ticks waited); the other adaptive tests
+now set budget 2 and no smoothing themselves.

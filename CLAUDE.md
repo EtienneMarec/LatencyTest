@@ -53,7 +53,7 @@ Target conditions: 150 ms round trip, 5% packet loss.
   `--spike-length <ms>` (off by default); `latency_delay_tool --spikes` and
   `latency_hit_tool --spikes` play the step 14 sweeps into docs/data/step14-network.csv and
   step14-duels.csv; `python scripts/spike_table.py` prints their tables
-- Adaptive (step 16): `--method adaptive [--guess-budget 2] [--smooth 0]`; `latency_delay_tool
+- Adaptive (step 16): `--method adaptive [--guess-budget 5] [--smooth 3]`; `latency_delay_tool
   --adaptive` and `latency_hit_tool --adaptive` play the step 16 sweeps into
   docs/data/step16-network.csv and step16-duels.csv (must not change);
   `python scripts/adaptive_table.py` prints their tables

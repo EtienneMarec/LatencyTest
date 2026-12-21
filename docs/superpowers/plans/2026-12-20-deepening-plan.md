@@ -366,7 +366,8 @@ real rollback games use, each measured against what it costs.
 **Check.** The five CSVs unchanged with the defaults (`--delay 2`,
 `--smooth 0`).
 
-Done on 2026-12-21 (tasks 1 to 3; defaults unchanged, waiting for the user).
+Done on 2026-12-21 (tasks 1 to 3). Defaults chosen afterwards, the user
+having left the choice to Claude: budget 5, smoothing 3 (journal).
 
 ## Out of scope, noted so the work does not drift
 

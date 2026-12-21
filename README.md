@@ -51,7 +51,7 @@ At 150 ms round trip and 5% loss:
 | 13 | The peeker's advantage in ms: how much later the holder's screen shows the peeker than the peeker's screen shows the holder | 704 bot duels in `peek` (23,582 rounds), remade byte for byte by four builds; prediction: 116 ms at 30/30, 250 ms at 150/150, the peeker's one way + server buffer + the holder's one way + interpolation to within a tick, 83 ms on a perfect network; 30/200 and 200/30 both 216 ms; rollback 0 ms at equal pings, 33 ms against the low-ping peer that time sync makes wait; [chart](docs/media/step13-peek.png) |
 | 14 | Losses in bursts and lag spikes in the simulated network; the longest time a screen goes without news of the opponent | 336 bot matches and 672 duels remade byte for byte; found and fixed a rollback hang: more than 7 lost messages in a row lost inputs for good, so messages now carry an acknowledgement and resend what is missing; a stall freezes the opponent for its length under naive and prediction, longer under rollback (781 ms for 500 ms), which also freezes the player's own circle; bursts of 8 at the same 5% freeze 513 ms on average; [chart](docs/media/step14-spikes.png), [video](docs/media/step14-spike.mp4) |
 | 15 | A space-time diagram of one shot: every packet, when it was sent and read, lost or copied | `latency_hit_tool --trace` records one match's packets and screens (packets are numbered while tracing, so two with the same bytes are told apart; the match is unchanged); `scripts/timeline.py` draws the step 12 shot under `present`, `rewind` and rollback; its ticks match `--hits` and the step 12 video; [diagram](docs/media/step15-rewind.png), [section below](#hit-registration) |
-| 16 | A fourth method, adaptive: rollback whose input delay is the measured one-way trip minus a guess budget, changed only during round-start freezes, with optional smoothing of corrections; rollback itself unchanged | 1,280 bot matches and 2,520 duels remade byte for byte, no desync; same hashes over UDP (12 matches); the delay decides, not how it is chosen: adaptive lands on rollback's curve; in duels each tick of delay costs refused shots (150/150: 0% at delay 0, 14% at 2, 47% at 5), so up to 150/150 delay 0 with smoothing over 3 ticks does best (at most 1.5% refused, no hit behind cover; at 150/150 opponent jumps go from 308 to 54 a match); [chart](docs/media/step16-adaptive.png) |
+| 16 | A fourth method, adaptive: rollback whose input delay is the measured one-way trip minus a guess budget, changed only during round-start freezes, with optional smoothing of corrections; rollback itself unchanged | 1,280 bot matches and 2,520 duels remade byte for byte, no desync; same hashes over UDP (12 matches); the delay decides, not how it is chosen: adaptive lands on rollback's curve; in duels each tick of delay costs refused shots (150/150: 0% at delay 0, 14% at 2, 47% at 5), so up to 150/150 delay 0 with smoothing over 3 ticks does best (at most 1.5% refused, no hit behind cover; at 150/150 opponent jumps go from 308 to 54 a match); its defaults: budget 5 and smoothing 3, delay 0 up to 150 ms and, beyond, the delay that keeps the game from freezing at the rollback limit (5 s a match at 200 ms with delay 0, 0.4 s with 1); [chart](docs/media/step16-adaptive.png) |
 
 ## Hit registration
 
@@ -72,10 +72,13 @@ arena where one player runs from wall to wall while the other holds:
 | `threshold`: rewind only below 140 ms of ping (Rainbow Six Siege) | 0% / 100% | 8 of 8 | 8 |
 | `per_shot`: rewind unless the target was in cover (Lee and Chang) | 33% / 100% | 8 of 8 | 8 |
 | Rollback, for reference: no server | 27% / 27% | 0 of 450 | 450 |
+| Adaptive (step 16): rollback with the input delay set from the ping, here 0, and smoothing | 1% / 2% | 0 of 610 | 610 |
 
 16 matches per row (8 seeds, both seat orders), 5% loss. A round ends on a
 hit: while the holder's shots are refused, the runner keeps running, so under
-`present` the 16 matches play 7 rounds in all.
+`present` the 16 matches play 7 rounds in all. The adaptive row is from
+`docs/data/step16-duels.csv` (budget 6, which plays these duels like the
+default 5), where rollback gives the same 27%.
 
 **No rule removes both errors; each picks who pays.** Judged on the present,
 the shooter pays: what they see is the past, and a moving target is gone. Judged
