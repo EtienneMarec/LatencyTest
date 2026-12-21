@@ -47,6 +47,14 @@
 // reaches tick T at the session's tick T, which a peer that waited for time
 // sync shows later.
 //
+// With --spikes, plays naive, prediction under present and rewind 1,000 ms,
+// and rollback, at 150/150 ms with the target conditions, in peek, crossing
+// and walls, seeds 1 to 8, on seven networks: losses one by one; in bursts of
+// 2, 4 and 8 packets (still 5%); and stalls of 100, 300 and 500 ms about
+// every 5 s. Its rows add to those of --rules the network's bursts and stalls
+// and the player's longest freeze: the most time their screen went without a
+// newer key of the opponent.
+//
 // The weapon is always the instant shot: slow bullets have no shot to judge.
 // The bots draw their reaction times and aim errors from the match seed.
 
@@ -89,7 +97,9 @@ std::array<double, 2> median_and_max_ms(std::vector<int> ticks) {
 }
 
 // Which columns a row has: --grid's, --sweep's, or all.
-enum class Columns { kGrid, kRule, kAll };
+// kSpikes: kAll, then the network's bursts and stalls and the screen's
+// longest freeze.
+enum class Columns { kGrid, kRule, kAll, kSpikes };
 
 methods::Settings duel_settings(const cli::Options& options) {
     methods::Settings settings = options.settings;
@@ -333,7 +343,7 @@ void play(const cli::Options& options, Columns columns) {
                         m.shots_rewound, rewind_median, rewind_max,
                         game.server_metrics(player).dropped_shots);
         }
-        if (columns == Columns::kAll) {
+        if (columns == Columns::kAll || columns == Columns::kSpikes) {
             const methods::ServerMetrics& server = game.server_metrics(player);
             const auto [round_trip, round_trip_max] = median_and_max_ms(server.round_trips);
             std::vector<int> gaps = server.claim_gaps;
@@ -348,6 +358,13 @@ void play(const cli::Options& options, Columns columns) {
                         server.claims_refused[methods::kBlocked], server.trades,
                         gaps.empty() ? 0 : gaps[(gaps.size() - 1) / 2], gaps.empty() ? 0 : gaps.back(),
                         claim ? ms(settings.claim.trade_window_ticks).c_str() : "");
+        }
+        if (columns == Columns::kSpikes) {
+            const net::Conditions& network = options.conditions[player];
+            std::printf(",%d,%lld,%lld,%.0f", network.burst_packets,
+                        static_cast<long long>(network.spike_every.count() / 1000),
+                        static_cast<long long>(network.spike_length.count() / 1000),
+                        tick_ms(m.longest_freeze));
         }
         std::printf("\n");
     }
@@ -365,13 +382,15 @@ int main(int argc, char** argv) {
     const bool trades = mode == "--trades";
     const bool hits = mode == "--hits";
     const bool peek = mode == "--peek";
-    if (grid || sweep || rules || trades || hits || peek) {
+    const bool spikes = mode == "--spikes";
+    if (grid || sweep || rules || trades || hits || peek || spikes) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options) {
         std::fprintf(stderr,
-                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits | --peek]\n"
+                     "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits | --peek |\n"
+                     "                         --spikes]\n"
                      "                        [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
@@ -387,7 +406,9 @@ int main(int argc, char** argv) {
                      "  --hits  one match: its shots and hits taken, one line each\n"
                      "  --peek  the peeker's advantage in peek: every method, round trips from\n"
                      "          0/0 to 200/200, prediction's buffer and interpolation, rollback's\n"
-                     "          input delay, 5%% loss, seeds 1 to 8, one row per setting\n%s",
+                     "          input delay, 5%% loss, seeds 1 to 8, one row per setting\n"
+                     "  --spikes naive, prediction (present, rewind) and rollback at 150/150, with\n"
+                     "          losses in bursts and stalls, peek, crossing and walls, seeds 1 to 8\n%s",
                      cli::kUsage);
         return 2;
     }
@@ -403,14 +424,15 @@ int main(int argc, char** argv) {
     std::printf("method,arena,rtt_ms,opp_rtt_ms,loss_percent,seed,player,shots,shots_hit,"
                 "shots_seen_hit,seen_refused,unseen_given,shots_unjudged,hits_taken,"
                 "hits_behind_cover,cover_median_ms,cover_max_ms,rounds_moving,won_moving,"
-                "rounds_holding,won_holding,score%s%s\n",
+                "rounds_holding,won_holding,score%s%s%s\n",
                 grid ? ""
                      : ",hit_rule,rewind_limit_ms,shots_rewound,rewind_median_ms,rewind_max_ms,"
                        "shots_dropped",
                 grid || sweep ? ""
                               : ",rtt_measured_ms,threshold_ms,shots_cover_refused,claims_too_old,"
                                 "claims_too_far,claims_blocked,trades,claim_gap_median_px,"
-                                "claim_gap_max_px,trade_window_ms");
+                                "claim_gap_max_px,trade_window_ms",
+                spikes ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms" : "");
     constexpr sim::Arena kDuelArenas[] = {sim::Arena::kPeek, sim::Arena::kCrossing,
                                           sim::Arena::kWalls};
     // One cell of --rules or --trades: 5% loss for both players.
@@ -454,6 +476,41 @@ int main(int argc, char** argv) {
                         cell.settings.hit_rule = rule.rule;
                         cell.settings.rewind_limit_ticks = rule.limit_ms * sim::kTicksPerSecond / 1000;
                         play(cell, Columns::kAll);
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    if (spikes) {
+        struct Rule {
+            methods::Method method;
+            methods::HitRule rule;
+        };
+        constexpr Rule kRules[] = {
+            {methods::Method::kNaive, methods::HitRule::kPresent},
+            {methods::Method::kPrediction, methods::HitRule::kPresent},
+            {methods::Method::kPrediction, methods::HitRule::kRewind},
+            {methods::Method::kRollback, methods::HitRule::kPresent},
+        };
+        // Burst length, and stall length about every 5 s (0: none).
+        constexpr std::array<int, 2> kNetworks[] = {{1, 0}, {2, 0},   {4, 0},  {8, 0},
+                                                    {1, 100}, {1, 300}, {1, 500}};
+        for (const sim::Arena arena : kDuelArenas) {
+            for (const auto& [burst, stall] : kNetworks) {
+                for (const Rule& rule : kRules) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = cell_of(rule.method, arena, {150, 150}, seed);
+                        cell.settings.hit_rule = rule.rule;
+                        cell.settings.rewind_limit_ticks = 1'000 * sim::kTicksPerSecond / 1000;
+                        for (net::Conditions& conditions : cell.conditions) {
+                            conditions.burst_packets = burst;
+                            if (stall > 0) {
+                                conditions.spike_every = std::chrono::milliseconds(5000);
+                                conditions.spike_length = std::chrono::milliseconds(stall);
+                            }
+                        }
+                        play(cell, Columns::kSpikes);
                     }
                 }
             }
