@@ -22,6 +22,11 @@ run); scripts/rule_table.py prints the tables from them.
 Step 13: measures the peeker's advantage in `peek` into
 docs/data/step13-peek.csv (the same bytes every run) and draws
 docs/media/step13-peek.png; scripts/peek_table.py prints the tables.
+
+Step 14: plays random bots and duels on networks with losses in bursts and
+stalls into docs/data/step14-network.csv and docs/data/step14-duels.csv (the
+same bytes every run) and draws docs/media/step14-spikes.png;
+scripts/spike_table.py prints the tables.
 """
 
 import argparse
@@ -45,6 +50,8 @@ REWIND = DATA / "step10-rewind.csv"
 RULES = DATA / "step11-rules.csv"
 TRADES = DATA / "step11-trades.csv"
 PEEK = DATA / "step13-peek.csv"
+SPIKE_NETWORK = DATA / "step14-network.csv"
+SPIKE_DUELS = DATA / "step14-duels.csv"
 
 METHODS = ["naive", "prediction", "rollback"]
 LABELS = {"naive": "Naive", "prediction": "Prediction", "rollback": "Rollback"}
@@ -77,6 +84,8 @@ def measure():
     run([TOOLS / "latency_hit_tool.exe", "--rules"], RULES)
     run([TOOLS / "latency_hit_tool.exe", "--trades"], TRADES)
     run([TOOLS / "latency_hit_tool.exe", "--peek"], PEEK)
+    run([TOOLS / "latency_delay_tool.exe", "--spikes"], SPIKE_NETWORK)
+    run([TOOLS / "latency_hit_tool.exe", "--spikes"], SPIKE_DUELS)
 
 
 def read(path):
@@ -216,6 +225,7 @@ def plot():
 
     plot_rewind(plt)
     plot_peek(plt)
+    plot_spikes(plt)
 
 
 REWIND_LIMITS = [0, 50, 100, 150, 200, 300, 500, 800, 1000]
@@ -393,6 +403,65 @@ def plot_peek(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.07, 1, 0.94))
     path = MEDIA / "step13-peek.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+def spike_network(row):
+    if row["spike_length_ms"] != "0":
+        return f"stall\n{row['spike_length_ms']} ms"
+    if row["burst_packets"] == "1":
+        return "one by\none"
+    return f"bursts\nof {row['burst_packets']}"
+
+
+def plot_spikes(plt):
+    rows = [row for row in read(SPIKE_NETWORK) if row["bots"] == "random"]
+    networks = []
+    for row in rows:
+        if spike_network(row) not in networks:
+            networks.append(spike_network(row))
+    figure, panels = plt.subplots(1, 2, figsize=(13, 5.2), sharey=True)
+    measures = [
+        ("freeze_max_ms", "How long my screen goes without news of the opponent"),
+        ("own_max_ms", "How long my own key takes to show, worst case"),
+    ]
+    width = 0.26
+    for ax, (column, title) in zip(panels, measures):
+        for index, method in enumerate(METHODS):
+            means, worsts = [], []
+            for network in networks:
+                values = [float(row[column]) for row in rows
+                          if row["method"] == method and spike_network(row) == network]
+                means.append(statistics.mean(values))
+                worsts.append(max(values))
+            xs = [x + (index - 1) * width for x in range(len(networks))]
+            ax.bar(xs, means, width=width * 0.92, color=COLORS[method], label=LABELS[method])
+            ax.plot(xs, worsts, linestyle="none", marker="_", markersize=9,
+                    markeredgewidth=2, color=TEXT)
+        ax.set_xticks(range(len(networks)), networks)
+        ax.axvline(3.5, color=GRID_LINE, linewidth=1)
+        ax.set_title(title, fontsize=10, color=TEXT)
+        style(ax)
+    panels[0].set_ylabel("ms (bar: mean of 8 seeds; dash: worst seed)", fontsize=10,
+                         color=TEXT)
+    handles, labels = panels[0].get_legend_handles_labels()
+    handles.append(plt.Line2D([], [], linestyle="none", marker="_", markersize=9,
+                              markeredgewidth=2, color=TEXT))
+    labels.append("worst seed")
+    panels[0].legend(handles, labels, frameon=False, fontsize=8.5, loc="upper left")
+    figure.suptitle("Losses in bursts and lag spikes: what a player sees freeze",
+                    x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("Random bots, 150 ms round trip, 10 ms jitter, 5% loss in every network: "
+            "losses one by one, or in bursts of 2, 4 and 8 packets on average; then losses one "
+            "by one plus a stall of 100, 300 or 500 ms about every 5 s, which holds every packet "
+            "sent during it. Prediction never delays the player's own key: its zero bars are "
+            "not drawn. Data: docs/data/step14-network.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 200), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.07, 1, 0.94))
+    path = MEDIA / "step14-spikes.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")
