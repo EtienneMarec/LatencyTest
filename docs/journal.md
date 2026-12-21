@@ -2654,3 +2654,30 @@ The three questions step 8 left open are answered, plan
 
 The README's "What I would do next" became "Next steps", without the first
 person.
+
+## 2026-12-21: second deepening, task A1: a replay of the glide
+
+Plan `docs/superpowers/plans/2026-12-21-deepening-2-plan.md`. To test why
+smoothing removes most jumps in duels, the glide is replayed outside the
+game, where its rule can be changed.
+
+The temporary log of "why smoothing adds jumps..." again (not committed),
+recorded anew after adaptive's new lowering: adaptive at 150 ms, 5% loss,
+seeds 1 to 8, budgets 6 (delay 0) and 2 (delay 3), smoothing 0 and 3, random
+bots, and duels in walls, crossing and peek at 150/150. A Python script (not
+committed) replays `RollbackPeer::glide` on the game positions of the log,
+integers truncated as in C++, and counts jumps as `Session::measure_screen`.
+
+**Checked**: the replay gives back the shown position of every frame
+(1,007,336 of 1,007,336, both screens of 128 matches) and the jump counts of
+the tools to the unit (for instance 2,579 and 41 in duels with smoothing at
+delays 0 and 3, 4,524 and 1,793 with random bots). With random bots, whose
+games do not depend on their screens, smoothing replayed on the games played
+without it gives the counts of the smoothed matches (4,524 and 1,793).
+
+**Found on the way**: a screen's first frame is measured against
+`Screen`'s default, `sim::initial_state()` of the open arena. In walls the
+players start where they do in the open arena; in peek and crossing they do
+not, so every match there counts one opponent jump per screen at its first
+frame. One jump in about 3,700 frames, in every setting alike; left as it is
+(fixing it would change the step 9 to 16 duel data).
