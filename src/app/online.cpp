@@ -24,10 +24,11 @@ constexpr auto kLinger = std::chrono::seconds(1);
 constexpr const char* kUsage =
     "usage: latency_app --udp --player <0|1> [--local a.b.c.d:port] [--remote a.b.c.d:port]\n"
     "                   [--bot] [--end-image <image.png>] [options]\n"
-    "  one window per player, rollback over UDP; on one machine, player N listens on\n"
-    "  127.0.0.1:700N. Blue plays with W A S D and Space, Red with the arrows and Enter,\n"
-    "  in their own window. --bot lets a bot play. --end-image saves the last frame\n"
-    "  and closes the window once the match is over.\n"
+    "  one window per player, rollback over UDP (adaptive with --method adaptive); on\n"
+    "  one machine, player N listens on 127.0.0.1:700N. Blue plays with W A S D and\n"
+    "  Space, Red with the arrows and Enter, in their own window. --bot lets a bot\n"
+    "  play. --end-image saves the last frame and closes the window once the match\n"
+    "  is over.\n"
     "network conditions are added on top of the real network; ";
 
 struct Arguments {
@@ -90,8 +91,9 @@ void draw(const online::PeerLink& link, const online::Config& config, sim::Playe
     // No hollow circles: no machine knows the real game before both keys arrive.
     draw_state(seen, nullptr);
     tracers.draw(seen);
-    draw_header(TextFormat("%s's screen, rollback over UDP", kPlayerNames[viewer]), viewer, keys,
-                seen);
+    draw_header(TextFormat("%s's screen, %s over UDP", kPlayerNames[viewer],
+                           methods::name(config.settings.method)),
+                viewer, keys, seen);
     if (!link.connected()) {
         const char* text = link.refused()
                                ? TextFormat("refused: %s", link.refused()->c_str())
@@ -138,7 +140,10 @@ int run_online(std::span<const char* const> all) {
     config.conditions = arguments->options.conditions[arguments->player];
     config.seed = arguments->options.seed;
     config.settings = arguments->options.settings;
-    config.settings.method = methods::Method::kRollback;
+    // Rollback, or adaptive if asked for: the two methods without a server.
+    if (!methods::peer_to_peer(config.settings.method)) {
+        config.settings.method = methods::Method::kRollback;
+    }
     std::string error;
     const auto link = online::PeerLink::open(config, error);
     if (!link) {

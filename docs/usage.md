@@ -137,9 +137,10 @@ build/msvc/src/tools/Release/latency_hit_tool.exe --trades > docs/data/step11-tr
 python scripts/rule_table.py --pair 30,200
 ```
 
-Play rollback over real UDP, one process per player. On one machine, player N
-listens on 127.0.0.1:700N; `--local` and `--remote` give other addresses. The
-network options are added on top of the real network (the target conditions by
+Play rollback over real UDP, one process per player, or adaptive with
+`--method adaptive` (in the window too). On one machine, player N listens on
+127.0.0.1:700N; `--local` and `--remote` give other addresses. The network
+options are added on top of the real network (the target conditions by
 default). In a window, with the keyboard or a bot:
 
 ```

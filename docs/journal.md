@@ -2600,3 +2600,23 @@ wants `--aim` before the other options, or prints its usage and exits 1).
 - Real UDP: `scripts/udp_proof.ps1 -Network "--method adaptive --weapon
   bullets"`, 6 matches, same hashes on all 3,600 ticks; each peer ends at
   delay 0 after 2 changes.
+
+## 2026-12-21: the UDP window plays adaptive
+
+The entry "the window shows each peer's own delay" left `latency_peer`'s
+window unchecked. `latency_peer` has no window; the window of a real-UDP
+match is `latency_app --udp`, and looking at it showed that it **always
+played rollback**: it set the method to rollback whatever `--method` said
+(`latency_peer` has taken adaptive since step 16, the window had not been
+changed). Two windows started with `--method adaptive` and bots showed
+"Red's screen, rollback over UDP" and `delay 2` at tick 309, and still at
+tick 3,600.
+
+Now the window plays rollback, or adaptive if asked for, as `latency_peer`
+does, and its title names the method. **Checked**: two windows on this PC,
+`latency_app --udp --player 0|1 --bot --end-image <png> --method adaptive`:
+both last frames read "adaptive over UDP", `delay 0`, tick 3,600, confirmed
+3,600, in sync, and show the same game (0-1). All four builds without a
+warning, all tests pass. Not checked: the frames between, where the delay is
+2 for the first second (no image of them: the screen captures of the first
+run also caught other windows on the desktop, so no more were taken).
