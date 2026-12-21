@@ -1,5 +1,5 @@
 // One player of a rollback match over real UDP, played by a bot, without a
-// window. Start one per player, on one machine or two:
+// window; adaptive with --method adaptive. Start one per player, on one machine or two:
 //
 //   latency_peer --player 0 --hashes a.csv
 //   latency_peer --player 1 --hashes b.csv
@@ -168,7 +168,10 @@ int main(int argc, char** argv) {
     config.conditions = arguments->options.conditions[arguments->player];
     config.seed = arguments->options.seed;
     config.settings = arguments->options.settings;
-    config.settings.method = methods::Method::kRollback;
+    // Rollback, or adaptive if asked for: the two methods without a server.
+    if (!methods::peer_to_peer(config.settings.method)) {
+        config.settings.method = methods::Method::kRollback;
+    }
     std::string error;
     const auto link = online::PeerLink::open(config, error);
     if (!link) {
@@ -253,9 +256,9 @@ int main(int argc, char** argv) {
                 "state_tick,confirmed_tick,final_hash,desync_tick,rollbacks,replayed_ticks,"
                 "rollback_max_ticks,limit_waits,sync_waits,own_jumps,opp_jumps,"
                 "opp_jump_median_px,sent,lost_added,udp_sent,udp_received,udp_ignored,"
-                "udp_errors,seconds,longest_frame_ms\n");
+                "udp_errors,seconds,longest_frame_ms,method,delay_end_ticks,delay_changes\n");
     std::printf("%d,%.3f,%.0f,%d,%llu,%d,%d,%u,%u,%016llx,%u,%zu,%lld,%d,%d,%d,%d,%d,%.1f,"
-                "%d,%d,%d,%d,%d,%d,%.2f,%.1f\n",
+                "%d,%d,%d,%d,%d,%d,%.2f,%.1f,%s,%d,%zu\n",
                 arguments->player, arguments->clock_rate,
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0, c.loss_percent,
                 static_cast<unsigned long long>(config.seed), config.settings.input_delay_ticks,
@@ -265,7 +268,8 @@ int main(int argc, char** argv) {
                 client.limit_waits, client.sync_waits, metrics.own_jumps, metrics.opponent_jumps,
                 median(metrics.opponent_jump_sizes), impaired.sent, impaired.lost, udp.sent,
                 udp.received, udp.ignored, udp.errors,
-                std::chrono::duration<double>(Clock::now() - started).count(), longest_frame_ms);
+                std::chrono::duration<double>(Clock::now() - started).count(), longest_frame_ms,
+                methods::name(config.settings.method), peer.input_delay(), client.delay_changes.size());
 
     if (arguments->hashes != nullptr && !write_hashes(arguments->hashes, hashes)) {
         std::fprintf(stderr, "cannot write %s\n", arguments->hashes);
