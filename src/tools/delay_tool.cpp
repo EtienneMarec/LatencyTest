@@ -25,6 +25,12 @@
 // sent (down) until the match ended, in packets and bytes as the protocol
 // encodes them, and per second with and without the IPv4 and UDP headers.
 //
+// With --histories, plays the four methods with key histories of 1, 2, 4 and
+// 8 ticks, at the target conditions with losses of 0, 5 and 10% one by one,
+// then 5% in bursts of 2, 4 and 8 packets, seeds 1 to 8, both kinds of bots.
+// Its rows are --spikes' rows plus the history and the bytes a second each
+// player sent and was sent on the wire until the match ended (mean of the two).
+//
 // --timing <file> also writes how long each machine worked per tick, as CSV.
 // Those times change from one run to the next; the main CSV does not.
 //
@@ -92,6 +98,17 @@ std::vector<AdaptiveCell> adaptive_cells() {
 constexpr int kAdaptiveRoundTrips[] = {30, 100, 150, 200};
 // The networks of --bandwidth: the round trips of --adaptive, by loss.
 constexpr int kBandwidthLosses[] = {0, 5, 10};
+// The networks of --histories: losses one by one, then in bursts.
+constexpr net::Conditions history_network(int loss_percent, int burst_packets) {
+    net::Conditions conditions = net::kTargetConditions;
+    conditions.loss_percent = loss_percent;
+    conditions.burst_packets = burst_packets;
+    return conditions;
+}
+constexpr net::Conditions kHistoryNetworks[] = {history_network(0, 1), history_network(5, 1),
+                                                history_network(10, 1), history_network(5, 2),
+                                                history_network(5, 4), history_network(5, 8)};
+constexpr int kHistories[] = {1, 2, 4, 8};
 
 // Enough for the last packets to arrive once the match is over.
 constexpr int kDrainTicks = 120;
@@ -208,7 +225,8 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
 }
 
 void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
-          bool network_columns = false, bool adaptive_columns = false) {
+          bool network_columns = false, bool adaptive_columns = false,
+          bool history_columns = false) {
     methods::Session game(options.conditions[0], options.seed, options.settings);
     if (timing != nullptr) {
         game.time_work(steady_nanoseconds);
@@ -216,9 +234,22 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
     bots::RandomInputs random_bots(kBotSeed);
     bots::Aimer aimers(kBotSeed);
     sim::Inputs pressed{};
+    long long match_ticks = 0;
     while (!sim::match_over(game.true_state())) {
         pressed = aim ? aimers.next({&game.screen(0), &game.screen(1)}) : random_bots.next();
         game.tick(pressed);
+        ++match_ticks;
+    }
+    // On the wire until the match ends, both players: what they sent, and
+    // what they were sent.
+    std::int64_t up_wire = 0;
+    std::int64_t down_wire = 0;
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const int other = methods::peer_to_peer(options.settings.method)
+                              ? 1 - player
+                              : methods::Session::kServerMachine;
+        up_wire += game.traffic(player, other).wire_bytes();
+        down_wire += game.traffic(other, player).wire_bytes();
     }
     for (int i = 0; i < kDrainTicks; ++i) {
         game.tick(pressed);
@@ -347,6 +378,12 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
                     number(adapts, glide.median, "%.1f").c_str(),
                     number(adapts, glide.max, "%.1f").c_str());
     }
+    if (history_columns) {
+        const double seconds =
+            static_cast<double>(match_ticks) / sim::kTicksPerSecond * sim::kPlayerCount;
+        std::printf(",%d,%.1f,%.1f", settings.input_history_ticks,
+                    static_cast<double>(up_wire) / seconds, static_cast<double>(down_wire) / seconds);
+    }
     std::printf("\n");
     if (timing != nullptr) {
         write_timing(*timing, options, aim, game);
@@ -410,6 +447,7 @@ int main(int argc, char** argv) {
     bool spikes = false;
     bool adaptive = false;
     bool bandwidth = false;
+    bool histories = false;
     bool aim = false;
     const char* timing_path = nullptr;
     bool ok = true;
@@ -425,6 +463,8 @@ int main(int argc, char** argv) {
             adaptive = true;
         } else if (flag == "--bandwidth") {
             bandwidth = true;
+        } else if (flag == "--histories") {
+            histories = true;
         } else if (flag == "--aim") {
             aim = true;
         } else if (flag == "--timing") {
@@ -441,12 +481,12 @@ int main(int argc, char** argv) {
     }
     const auto options = cli::parse_options(arguments);
     if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) +
-                (bandwidth ? 1 : 0) > 1 ||
+                (bandwidth ? 1 : 0) + (histories ? 1 : 0) > 1 ||
         (bandwidth && timing_path != nullptr) ||
         !cli::same_network(*options)) {
         std::fprintf(stderr,
-                     "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive | --bandwidth] [--aim]\n"
-                     "       [--timing <file>] [options]\n"
+                     "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive | --bandwidth |\n"
+                     "       --histories] [--aim] [--timing <file>] [options]\n"
                      "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
                      "            random and aiming bots (--aim and --seed are then ignored)\n"
@@ -458,6 +498,8 @@ int main(int argc, char** argv) {
                      "  --bandwidth  naive, prediction, rollback and adaptive at 30, 100, 150 and\n"
                      "            200 ms round trip, 0, 5 and 10%% loss, seeds 1 to 8, both kinds of\n"
                      "            bots: what each player sent and received (not with --timing)\n"
+                     "  --histories  the four methods with key histories of 1, 2, 4 and 8 ticks,\n"
+                     "            150 ms, 0, 5 and 10%% loss, then 5%% in bursts of 2, 4 and 8\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
@@ -507,7 +549,9 @@ int main(int argc, char** argv) {
                 "delay_ticks,rollback_limit,rollbacks,replayed_ticks,rollback_mean_ticks,"
                 "rollback_max_ticks,limit_waits,sync_waits,desync_tick,opp_jump_median_px,"
                 "opp_jump_mean_px,opp_jump_max_px%s\n",
-                spikes     ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms"
+                histories  ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms,"
+                             "history_ticks,up_wire_bytes_per_s,down_wire_bytes_per_s"
+                : spikes   ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms"
                 : adaptive ? ",guess_budget_ticks,smooth_ticks,delay_end_ticks,delay_changes,"
                              "round_trip_median_ticks,glided_ticks,glide_median_px,glide_max_px"
                            : "");
@@ -530,6 +574,29 @@ int main(int argc, char** argv) {
                             }
                             cell.seed = seed;
                             play(cell, aiming, timing);
+                        }
+                    }
+                }
+            }
+        }
+    } else if (histories) {
+        constexpr methods::Method kMethods[] = {methods::Method::kNaive,
+                                                methods::Method::kPrediction,
+                                                methods::Method::kRollback,
+                                                methods::Method::kAdaptive};
+        for (const methods::Method method : kMethods) {
+            for (const net::Conditions& network : kHistoryNetworks) {
+                for (const int history : kHistories) {
+                    for (const bool aiming : {false, true}) {
+                        for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                            cli::Options cell = *options;
+                            cell.settings.method = method;
+                            cell.settings.input_history_ticks = history;
+                            for (net::Conditions& c : cell.conditions) {
+                                c = network;
+                            }
+                            cell.seed = seed;
+                            play(cell, aiming, timing, true, false, true);
                         }
                     }
                 }

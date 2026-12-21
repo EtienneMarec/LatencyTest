@@ -46,9 +46,8 @@ it shows.
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
   step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv,
-  step17-bandwidth.csv and their charts; step7-grid.csv, step10-rewind.csv, step11-*.csv,
-  step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv and step17-bandwidth.csv must not
-  change (the step 7 timing files do change: restore them unless times are the point)
+  step17-*.csv and their charts; step7-grid.csv, step10-rewind.csv, step11-*.csv,
+  step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv and step17-*.csv must not change (the step 7 timing files do change: restore them unless times are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - Showcase: `python scripts/showcase_table.py` prints the README's summary table (four
@@ -69,7 +68,10 @@ it shows.
 - Bandwidth (step 17): `latency_delay_tool --bandwidth` plays the four methods at 30 to 200 ms
   and 0, 5 and 10% loss into docs/data/step17-bandwidth.csv (must not change), one row per
   player: packets and bytes sent and received; `python scripts/bandwidth_table.py` prints its
-  tables
+  tables. `--history 1..8` (8 by default) sets the ticks of keys per key message;
+  `latency_delay_tool --histories` plays every method with 1, 2, 4 and 8 into
+  docs/data/step17-history.csv (must not change); `python scripts/history_table.py`
+  prints its tables
 - Space-time diagram: `latency_hit_tool --trace <from>,<to> [options]` prints one match's
   packets and screens in those ticks as CSV; `python scripts/timeline.py trace.csv out.png
   [--title T] [--rtt 30,200]` draws it. measure.py remakes docs/data/step15-*.csv (must not

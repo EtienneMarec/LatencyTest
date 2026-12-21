@@ -43,6 +43,9 @@ scripts/adaptive_table.py prints the tables.
 Step 17: counts what each player sends and is sent under every method into
 docs/data/step17-bandwidth.csv (the same bytes every run) and draws
 docs/media/step17-bandwidth.png; scripts/bandwidth_table.py prints the tables.
+Then plays every method with key histories of 1 to 8 ticks into
+docs/data/step17-history.csv (the same bytes every run);
+scripts/history_table.py prints its tables.
 """
 
 import argparse
@@ -71,6 +74,7 @@ SPIKE_DUELS = DATA / "step14-duels.csv"
 ADAPTIVE_NETWORK = DATA / "step16-network.csv"
 ADAPTIVE_DUELS = DATA / "step16-duels.csv"
 BANDWIDTH = DATA / "step17-bandwidth.csv"
+HISTORY = DATA / "step17-history.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -122,6 +126,7 @@ def measure():
     run([TOOLS / "latency_delay_tool.exe", "--adaptive"], ADAPTIVE_NETWORK)
     run([TOOLS / "latency_hit_tool.exe", "--adaptive"], ADAPTIVE_DUELS)
     run([TOOLS / "latency_delay_tool.exe", "--bandwidth"], BANDWIDTH)
+    run([TOOLS / "latency_delay_tool.exe", "--histories"], HISTORY)
 
 
 def read(path):

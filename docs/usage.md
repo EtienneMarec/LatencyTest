@@ -101,6 +101,19 @@ build/msvc/src/tools/Release/latency_delay_tool.exe --sweep
 build/msvc/src/tools/Release/latency_delay_tool.exe --aim --method prediction --bullets all
 ```
 
+Count what each player sends and receives, per method, round trip and loss
+(`--bandwidth`, step 17), or play every method with key histories of 1, 2, 4
+and 8 ticks (`--histories`). `--history <ticks>` sets how many ticks of keys
+each key message carries, 1 to 8, for any match or the window:
+
+```
+build/msvc/src/tools/Release/latency_delay_tool.exe --bandwidth > docs/data/step17-bandwidth.csv
+python scripts/bandwidth_table.py
+build/msvc/src/tools/Release/latency_delay_tool.exe --histories > docs/data/step17-history.csv
+python scripts/history_table.py
+build/msvc/src/tools/Release/latency_delay_tool.exe --method prediction --history 4
+```
+
 Remake every measure and chart of steps 7 and 10 (builds in Release first, about a minute;
 needs Python with matplotlib). `latency_bench` alone prints the cost of a
 rollback by depth:
