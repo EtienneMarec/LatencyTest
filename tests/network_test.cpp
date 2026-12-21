@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -396,4 +397,59 @@ TEST_CASE("without stalls, nothing waits") {
         const Time now = std::chrono::milliseconds(ms);
         CHECK(impairment.stall_end(now) == now);
     }
+}
+
+// A route change at 1 s, from 150 to 50 ms round trip: every packet is lost,
+// copied, held back and jittered as without it, and only the packets leaving
+// from 1 s on arrive 50 ms sooner; some of them overtake packets sent before.
+TEST_CASE("a route change moves arrivals, not what happens to each packet") {
+    Conditions rerouted = kTarget;
+    rerouted.change_at = 1s;
+    rerouted.changed_latency = 25ms;
+    Conditions off = kTarget;
+    off.changed_latency = 25ms;  // No time given: no change.
+    constexpr std::uint32_t kCount = 200;
+    Stats plain_stats;
+    Stats rerouted_stats;
+    const Trace plain = send_numbered(kTarget, 11, kCount, 0, &plain_stats);
+    const Trace changed = send_numbered(rerouted, 11, kCount, 0, &rerouted_stats);
+    CHECK(send_numbered(off, 11, kCount) == plain);
+    CHECK(plain_stats == rerouted_stats);
+    CHECK(plain_stats.lost > 0);
+    CHECK(plain_stats.duplicated > 0);
+    CHECK(plain_stats.held_back > 0);
+
+    // Arrival times of each packet, copies included.
+    const auto by_number = [](const Trace& trace) {
+        std::map<std::uint32_t, std::vector<std::int64_t>> arrivals;
+        for (const auto& [time, number] : trace) {
+            arrivals[number].push_back(time);
+        }
+        for (auto& [number, times] : arrivals) {
+            std::ranges::sort(times);
+        }
+        return arrivals;
+    };
+    const auto plain_arrivals = by_number(plain);
+    auto changed_arrivals = by_number(changed);
+    REQUIRE(plain_arrivals.size() == changed_arrivals.size());
+    for (const auto& [number, times] : plain_arrivals) {
+        CAPTURE(number);
+        std::vector<std::int64_t> expected = times;
+        if (16 * std::int64_t{number} >= 1000) {  // Sent at 16 ms each.
+            for (std::int64_t& time : expected) {
+                time -= 50;
+            }
+        }
+        CHECK(changed_arrivals[number] == expected);
+    }
+    // A packet sent after the change arrives before one sent before it.
+    const auto sent_before = [](std::uint32_t number) { return 16 * std::int64_t{number} < 1000; };
+    const bool overtaken = std::ranges::any_of(changed, [&](const auto& early) {
+        return !sent_before(early.second) &&
+               std::ranges::any_of(changed, [&](const auto& late) {
+                   return late.first > early.first && sent_before(late.second);
+               });
+    });
+    CHECK(overtaken);
 }

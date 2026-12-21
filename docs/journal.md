@@ -2901,3 +2901,58 @@ target conditions, naive with history 1 misses keys and with 8 none.
 steps 9 to 17.2) have the same content as before, line endings aside, and
 step17-history.csv came out byte for byte as a first run by hand. Four
 builds without a warning, ctest 4/4.
+
+## 2026-12-21: step 18, task 18.1: a round trip that changes during a match
+
+A network option, `--rtt-change <ms>@<s>` (or `<ms>,<ms>@<s>`, one value
+per player as the other network options): a packet that leaves at second
+`<s>` or later takes the new round trip. `net::Conditions` gets two fields,
+`change_at` and `changed_latency`; `Impairment::send` picks the latency by
+the time the packet leaves (after a stall, if any). Packets on their way
+keep their arrival time, so when the round trip drops, later packets
+overtake earlier ones, as on a real route change. It draws nothing: the
+five draws of every packet stay where they are. Off by default. With
+`latency_peer`, the seconds count from when each peer opens its socket, not
+from the start of the match.
+
+**Tests:**
+- `tests/network_test.cpp`: 200 packets at the target conditions, the
+  round trip going from 150 to 50 ms at 1 s. The same packets are lost,
+  copied and held back (same stats); every packet sent before 1 s arrives
+  at the same time, every one sent after arrives exactly 50 ms sooner,
+  copies included; some packet sent after the change arrives before one
+  sent before it. A new latency with no time changes nothing.
+- `tests/options_test.cpp`: `50@20` and `30,200@5` are read; `50`, `50@0`,
+  `@20`, `50@x`, `50@` and `50,@3` are refused.
+
+**Checked:** four builds without a warning, ctest 4/4; `measure.py` with the
+option off: every CSV in `docs/data` has the same content as before (the
+step 7 timing files aside, restored).
+
+**What it shows already** (one match each, seed 1, random bots, target
+conditions, the change at 20 s of the 60):
+
+| method | no change | 150 to 50 ms | 150 to 300 ms |
+|---|---|---|---|
+| naive | opponent 184 ms | 150 ms | 4,993 ms, 4,815 keys missing |
+| prediction | opponent 226 ms | 226 ms | 5,008 ms, 4,815 keys missing |
+| rollback (delay 2) | opponent 84 ms, 361 rollbacks | 52 ms, 149 rollbacks | 138 ms, 567 waits at the rollback limit |
+
+The server cannot follow a change: the first key it receives sets, once,
+which client tick it plays at each of its ticks (`Server::receive`, "sets
+the pace for the whole match"), and prediction's client does the same for
+the opponent it shows: the first state received sets which tick it shows,
+then it moves one tick a tick (`PredictionClient::store`). When the round
+trip drops, keys wait longer in the server's buffer and states in the
+client's: prediction's opponent delay does not move (226 ms), and naive,
+which shows the newest state, gains only on the way back (184 to 150 ms). When it
+rises, every key arrives after its tick was played: all 4,800 keys of the
+last 40 s (2 players, 60 a second) are missing, and each is played as the
+previous one. Rollback has no such pace: it follows the round trip at once,
+and with 300 ms its fixed delay of 2 makes it wait at the rollback limit
+567 times, which task 18.2's adaptive delay is for.
+
+Following the route there would take a server that re-paces its queue and
+a client that moves the tick it shows, or a client that sends its keys
+earlier or later (what some games call time dilation). Neither is in the
+plan; whether step 18 adds it is left to the user.

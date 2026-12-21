@@ -63,6 +63,17 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             each(60'000, [](net::Conditions& c, int ms) { c.spike_every = net::Time{ms * 1000}; });
         } else if (name == "--spike-length") {
             each(kMaxMilliseconds, [](net::Conditions& c, int ms) { c.spike_length = net::Time{ms * 1000}; });
+        } else if (name == "--rtt-change") {
+            // "<ms>@<s>" or "<ms>,<ms>@<s>": the new round trip from that
+            // second on, the same second for both players.
+            const std::size_t at = text.find('@');
+            int second = 0;
+            ok = at != std::string_view::npos && parse_pair(text.substr(0, at), kMaxMilliseconds, values) &&
+                 parse(text.substr(at + 1), 3600, second) && second >= 1;
+            for (int player = 0; player < 2 && ok; ++player) {
+                options.conditions[player].change_at = net::Time{std::int64_t{second} * 1'000'000};
+                options.conditions[player].changed_latency = net::Time{values[player] * 1000 / 2};
+            }
         } else if (name == "--seed") {
             ok = parse(text, UINT64_MAX, options.seed);
         } else if (name == "--buffer") {

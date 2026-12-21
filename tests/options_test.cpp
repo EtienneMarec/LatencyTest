@@ -162,3 +162,29 @@ TEST_CASE("wrong options are refused") {
         CHECK_FALSE(cli::parse_options(arguments).has_value());
     }
 }
+
+TEST_CASE("a route change is read, for each player") {
+    const std::vector<const char*> both{"--rtt-change", "50@20"};
+    const auto options = cli::parse_options(both);
+    REQUIRE(options.has_value());
+    for (const net::Conditions& c : options->conditions) {
+        CHECK(c.change_at == 20s);
+        CHECK(c.changed_latency == 25ms);
+        CHECK(c.latency == 75ms);
+    }
+    CHECK(cli::same_network(*options));
+    const std::vector<const char*> each{"--rtt-change", "30,200@5"};
+    const auto per_player = cli::parse_options(each);
+    REQUIRE(per_player.has_value());
+    CHECK(per_player->conditions[0].changed_latency == 15ms);
+    CHECK(per_player->conditions[1].changed_latency == 100ms);
+    CHECK(per_player->conditions[1].change_at == 5s);
+    const auto defaults = cli::parse_options({});
+    REQUIRE(defaults.has_value());
+    CHECK(defaults->conditions[0].change_at == 0s);
+    for (const char* wrong : {"50", "50@0", "@20", "50@x", "50@", "50,@3"}) {
+        CAPTURE(wrong);
+        const std::vector<const char*> arguments{"--rtt-change", wrong};
+        CHECK_FALSE(cli::parse_options(arguments).has_value());
+    }
+}

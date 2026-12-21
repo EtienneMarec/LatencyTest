@@ -206,3 +206,8 @@ measured budget. Then the docs.
   losses show below 4 ticks; 4 and 8 play the same matches (the server's
   2-tick buffer), 4 for 31% fewer bytes. Peer to peer, the history changes
   no match (the resend covers it). Defaults unchanged. Step 17 done.
+- Task 18.1: `--rtt-change <ms>@<s>` (`net::Conditions::change_at`,
+  `changed_latency`). Found: the server and prediction's client each set
+  their pace once, from the first message, so they cannot follow a change:
+  from 150 to 300 ms every key after the change misses its tick; rollback
+  follows at once.

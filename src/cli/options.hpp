@@ -19,7 +19,7 @@ struct Options {
 };
 
 inline constexpr const char* kUsage =
-    "options, with their default (the eight network options take one value for\n"
+    "options, with their default (the nine network options take one value for\n"
     "both players, or two separated by a comma, player 1's first: --rtt 30,200):\n"
     "  --rtt 150        round trip in ms, split evenly between both directions\n"
     "  --jitter 10      each packet takes up to this many ms more or less\n"
@@ -29,6 +29,8 @@ inline constexpr const char* kUsage =
     "  --burst 1        mean run of lost packets, 1 to 100 (1: each lost on its own)\n"
     "  --spike-every 0  ms between the starts of two stalls of the link, on average\n"
     "  --spike-length 0 ms a stall lasts: packets sent during it leave at its end\n"
+    "  --rtt-change off <ms>@<s>: the round trip becomes <ms> from second <s> on;\n"
+    "                   packets on their way keep their arrival (--rtt-change 50@20)\n"
     "  --seed 1         same seed, same luck\n"
     "  --buffer 2       ticks the server keeps inputs before playing them\n"
     "  --method prediction  naive, prediction, rollback or adaptive (rollback whose\n"

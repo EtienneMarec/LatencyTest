@@ -32,6 +32,12 @@ struct Conditions {
     // its usual latency. Off while either is 0.
     Time spike_every{0};
     Time spike_length{0};
+    // A change of route: a packet that leaves at change_at or later takes
+    // changed_latency instead of latency. Packets on their way keep their
+    // arrival time, so when the latency drops, later packets overtake them.
+    // Draws nothing. Off while change_at is 0.
+    Time change_at{0};
+    Time changed_latency{0};
 
     bool operator==(const Conditions&) const = default;
 };

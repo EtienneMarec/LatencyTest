@@ -46,6 +46,16 @@ build/msvc/src/app/Release/latency_app.exe --method naive --buffer 3
 build/msvc/src/app/Release/latency_app.exe --method rollback --delay 1
 ```
 
+`--rtt-change <ms>@<s>` changes the round trip during the match, as a new
+route would: from second `<s>` on, packets take the new round trip; those on
+their way keep their arrival, so when it drops, later packets overtake them.
+With `latency_peer`, the seconds count from when each peer opens its socket,
+not from the start of the match, so the two directions change a little apart:
+
+```
+build/msvc/src/app/Release/latency_app.exe --method rollback --rtt-change 50@20
+```
+
 Compare two methods on one screen: Blue's screen with the `--left` method
 (naive by default) on the left, with `--method` on the right, same keys and same
 network seed. Blue plays with the keyboard, Red is a bot. `--frames <dir>` plays

@@ -58,7 +58,8 @@ it shows.
 - Peeker's advantage: `latency_hit_tool --peek > docs/data/step13-peek.csv` plays the step 13
   duels; `python scripts/peek_table.py` prints its tables
 - Bursts and stalls: network options `--burst <packets>`, `--spike-every <ms>`,
-  `--spike-length <ms>` (off by default); `latency_delay_tool --spikes` and
+  `--spike-length <ms>` (off by default); a route change, `--rtt-change <ms>@<s>` (off by
+  default, step 18); `latency_delay_tool --spikes` and
   `latency_hit_tool --spikes` play the step 14 sweeps into docs/data/step14-network.csv and
   step14-duels.csv; `python scripts/spike_table.py` prints their tables
 - Adaptive (step 16): `--method adaptive [--guess-budget 5] [--smooth 3]`; `latency_delay_tool

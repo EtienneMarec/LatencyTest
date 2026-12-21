@@ -87,14 +87,16 @@ void Impairment::send(Time now, std::span<const std::uint8_t> bytes) {
     }
 
     const Time leaves = stall_end(now);
+    const bool rerouted = conditions_.change_at > Time{0} && leaves >= conditions_.change_at;
+    const Time latency = rerouted ? conditions_.changed_latency : conditions_.latency;
     const auto deliver_after = [&](Time delay) {
         in_flight_.emplace(leaves + std::max(delay, Time{0}), Packet(bytes.begin(), bytes.end()));
     };
     stats_.held_back += is_held_back ? 1 : 0;
-    deliver_after(conditions_.latency + jitter + (is_held_back ? kReorderDelay : Time{0}));
+    deliver_after(latency + jitter + (is_held_back ? kReorderDelay : Time{0}));
     if (is_duplicated) {
         ++stats_.duplicated;
-        deliver_after(conditions_.latency + copy_jitter);
+        deliver_after(latency + copy_jitter);
     }
 }
 
