@@ -201,3 +201,8 @@ measured budget. Then the docs.
   of the 71). Found: rollback sends again on every packet the keys not yet
   acknowledged, which grow with the round trip (48 bytes at 30 ms, 73 at
   200), not with losses.
+- Task 17.3: `--history 1..8`, `latency_delay_tool --histories`,
+  docs/data/step17-history.csv, scripts/history_table.py. Client to server,
+  losses show below 4 ticks; 4 and 8 play the same matches (the server's
+  2-tick buffer), 4 for 31% fewer bytes. Peer to peer, the history changes
+  no match (the resend covers it). Defaults unchanged. Step 17 done.

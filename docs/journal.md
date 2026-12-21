@@ -2830,3 +2830,74 @@ step 7 timing files were restored. The chart's note says 0 and 10% loss
 move no point by more than 1%: 0.56% at most, computed from the CSV. Four
 builds without a warning, ctest 4/4. `--bandwidth` with `--timing` or with
 another sweep is refused (usage, exit 2).
+
+## 2026-12-21: step 17, task 17.3: what the repeated keys cost and buy
+
+Every key message repeats a player's last 8 ticks of keys
+(`protocol::kInputHistory`), so that the next message makes up for a lost
+one. A setting, `--history 1..8` (`Settings::input_history_ticks`, 8 by
+default), changes how many of them are encoded; nothing else changes, and
+with 8 every older CSV stays byte for byte. `latency_delay_tool --histories`
+plays the four methods with histories of 1, 2, 4 and 8 at 150 ms (target
+jitter, copies and reordering), losses of 0, 5 and 10% one by one, then 5%
+in bursts of 2, 4 and 8 packets, seeds 1 to 8, both kinds of bots: 1,536
+matches, 19 s, into `docs/data/step17-history.csv`.
+`scripts/history_table.py` prints the tables.
+
+**Naive and prediction**, keys missing per player and match (out of 3,600),
+and bytes a second a player sends on the wire:
+
+| network | history 1 | history 2 | history 4 | history 8 |
+|---|---:|---:|---:|---:|
+| 0% loss | 34.6 / 2,738 | 0.8 / 3,196 | 0.5 / 4,111 | 0.5 / 5,940 |
+| 5% loss | 216.8 / 2,738 | 14.8 / 3,196 | 4.4 / 4,111 | 4.4 / 5,940 |
+| 10% loss | 396.4 / 2,738 | 46.6 / 3,196 | 15.1 / 4,111 | 15.1 / 5,940 |
+| 5%, bursts of 2 | 213.8 / 2,738 | 96.6 / 3,196 | 56.1 / 4,111 | 56.1 / 5,940 |
+| 5%, bursts of 4 | 207.9 / 2,738 | 133.9 / 3,196 | 103.9 / 4,111 | 103.9 / 5,940 |
+| 5%, bursts of 8 | 235.1 / 2,738 | 180.8 / 3,196 | 163.1 / 4,111 | 163.1 / 5,940 |
+
+Losses start to show below 4 ticks. Above 4, nothing changes: with
+histories 4 and 8 the 96 matches of each method are the same in every
+column but the bytes, and 4 sends 31% less (4,111 bytes a second against
+5,940). The reason is the server's buffer of 2 ticks: it plays a tick about
+2 ticks after its key should arrive, and a key 4 or more ticks old in a
+message is older than that: by the time it arrives, its tick was played
+with the previous key. Checked with a longer buffer (prediction, 5% loss in bursts of
+8, seeds 1 to 8, keys missing in the 8 matches): with `--buffer 2`, 2,893
+(history 2), 2,609 (4), 2,609 (8); with `--buffer 6`, 2,874, 2,259, 1,596.
+The useful history follows the buffer.
+
+A missing key is played as the player's previous one. Under prediction it
+costs corrections of the player's own screen: 18 a match with history 8 at
+5% loss, 19 with 2, 37 with 1; the opponent's key delay moves less (95th
+percentile 254 ms with 8, 263 with 1). In bursts of 8, even history 8 misses
+163 keys a match: a burst lasts longer than the buffer, and no history helps
+a key whose tick was already played. With 0% loss, history 1 still misses
+34.6 keys: jitter and reordering bring some messages after their tick.
+
+**Rollback and adaptive**: the history changes no match. For every network,
+the 64 matches of each history (8 seeds, both bots, 4 histories) are the
+same as with 8 in every column, and the bytes move by 0.2% at most. A peer
+already sends again every key the other has not acknowledged (step 17.2):
+at 150 ms about 12 ticks are unacknowledged at any time, more than 8, so a
+message carries the same keys whatever the history. Only at short round
+trips does it count, by a few bytes: at 30 ms and 5% loss, the mean packet
+is 48.0 bytes with history 8, 41.7 with 4, 42.9 with 1 (the keys sent again
+add a 4-byte field); at 100 ms, 54.5 with 8, 55.4 with 1 or 4 (from
+`--bandwidth --history 1`, `4` and `8`, not kept).
+
+So for this game, the 8 ticks are more than needed: client to server, 4
+send the same game for 31% fewer bytes as long as the buffer is 2 ticks;
+peer to peer, the resend makes the history redundant beyond the newest
+tick. The defaults stay at 8: changing them would change every older CSV,
+and the history should follow the buffer rather than be another constant.
+
+**Tests** (`tests/traffic_test.cpp`): on a perfect network, the largest key
+message is 10 + 7 h bytes to the server and 24 + 3 h to a peer (with 1 and
+2, a peer sends again the 3 ticks not yet acknowledged, 37 bytes); at the
+target conditions, naive with history 1 misses keys and with 8 none.
+
+**Checked:** `measure.py` remade every CSV: the 14 older ones (step 7 grid,
+steps 9 to 17.2) have the same content as before, line endings aside, and
+step17-history.csv came out byte for byte as a first run by hand. Four
+builds without a warning, ctest 4/4.

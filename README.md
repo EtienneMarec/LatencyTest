@@ -57,6 +57,14 @@ later, covers a lost one. They show in the slowest key of a match (108 to
 behind them, come from 960 matches that `python scripts/measure.py` remakes
 byte for byte. A rollback of 8 ticks costs about 0.4 µs here.
 
+Every method sends 60 packets a second each way: at 150 ms, 5.9 kB/s up and
+7.9 down for a naive player on the wire, 5.5 each way for a rollback peer
+([chart](docs/media/step17-bandwidth.png)). Of the 8 ticks of keys each
+message repeats, 4 are enough with the server's 2-tick buffer (the same
+matches for 31% fewer bytes), and rollback, which also sends again what the
+other has not acknowledged, plays the same matches with 1
+([step 17](docs/journal.md#2026-12-21-step-17-task-173-what-the-repeated-keys-cost-and-buy)).
+
 ## Hit registration
 
 **With instant shots, the shooter, the target and the server each see a
