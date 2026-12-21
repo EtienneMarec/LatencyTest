@@ -2620,3 +2620,16 @@ both last frames read "adaptive over UDP", `delay 0`, tick 3,600, confirmed
 warning, all tests pass. Not checked: the frames between, where the delay is
 2 for the first second (no image of them: the screen captures of the first
 run also caught other windows on the desktop, so no more were taken).
+
+## 2026-12-21: the step 8 video remade
+
+The step 8 video and its still were made before each view's title showed
+its own delay, so they printed `delay 2` under adaptive. Remade with the
+commands of step 8, task 2 (frames of the whole match, the video from the
+first 1,800). Each title now shows its own delay: adaptive's reads `delay 2`
+at tick 30 and `delay 0` from its change on (tick 420 in the still).
+**Checked**: the whole match (3,700 ticks) still ends 22-30 under naive,
+36-29 under prediction, 36-32 under rollback and 35-36 under adaptive: 52,
+65, 68 and 71 hits, as before and as `server_hits` in the CSVs (adaptive's
+new way of lowering its delay changed no hit, see "adaptive lowers its delay
+without losing keys"); the video is 1,800 frames, 30 s, 1284×940.
