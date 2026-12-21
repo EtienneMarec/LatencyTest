@@ -195,3 +195,9 @@ measured budget. Then the docs.
   per-correction rates of the first entry were the wrong measure. Found on
   the way: one opponent jump per screen counted at the first frame in peek
   and crossing (left as it is).
+- Task 17.2: `latency_delay_tool --bandwidth`, docs/data/step17-bandwidth.csv,
+  scripts/bandwidth_table.py, docs/media/step17-bandwidth.png. Both
+  expectations hold (states 103 bytes against keys 71; the 8 ticks are 56
+  of the 71). Found: rollback sends again on every packet the keys not yet
+  acknowledged, which grow with the round trip (48 bytes at 30 ms, 73 at
+  200), not with losses.

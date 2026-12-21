@@ -2757,3 +2757,76 @@ Checked on the way: the two peers' totals came out equal on the simulated
 network (234,140 bytes each). Not a fault of the count: their packet
 sizes differ on 1,850 of 3,600 ticks, but what is sent again follows the
 round trip, the same both ways, and the sums meet.
+
+## 2026-12-21: step 17, task 17.2: the bandwidth of each method
+
+`latency_delay_tool --bandwidth` plays naive, prediction, rollback (delay 2)
+and adaptive (budget 5, smoothing 3) at 30, 100, 150 and 200 ms round trip,
+0, 5 and 10% loss (the target jitter, copies and reordering), seeds 1 to 8,
+random and aiming bots: 768 matches, 9 s in Release. One row per player in
+`docs/data/step17-bandwidth.csv`: packets and bytes sent (up) and received
+(down) until the match ends, the largest packet, and per second with and
+without the 28 bytes of IPv4 and UDP headers. The count stops at the end of
+the match: the 120 ticks played after it to drain the network would only
+add what is sent while nobody plays. `scripts/bandwidth_table.py` prints
+the tables, `measure.py` remakes the CSV and draws
+`docs/media/step17-bandwidth.png`.
+
+**At the target conditions** (150 ms, 5% loss), per player, means of seeds,
+bots and players:
+
+| method | packets/s each way | up, payload | up, on the wire | down, payload | down, on the wire |
+|---|---:|---:|---:|---:|---:|
+| naive | 60 | 71.0 B, 4,260 B/s | 5,940 B/s | 102.8 B, 6,170 B/s | 7,850 B/s |
+| prediction | 60 | 71.0 B, 4,260 B/s | 5,940 B/s | 99.1 B, 5,944 B/s | 7,624 B/s |
+| rollback | 60 | 64.3 B, 3,858 B/s | 5,538 B/s | same as up | 5,538 B/s |
+| adaptive | 60 | 64.3 B, 3,855 B/s | 5,535 B/s | same as up | 5,535 B/s |
+
+About 48 kbit/s up and 63 down for a naive player, 44 each way for a
+rollback peer. The server of naive sends 15.7 kB/s and receives 11.9: twice
+a player. Every method sends one packet a tick each way, so the 28 bytes of
+headers cost 1,680 B/s each way whatever the method: 28% of naive's keys on
+the wire, 30% of rollback's.
+
+**What a packet is made of** (from the layouts in `protocol/messages.cpp`):
+
+- A key message to the server: 10 bytes of fields, then 8 ticks of 7 bytes
+  (3 of keys, 4 of view tick, the server tick of the opponent the player
+  saw, for the rewind rules), then a claim per shot: 66 bytes plus the
+  claims, 71.0 on average. The 8 repeated ticks are 56 of the 71 bytes,
+  and of those the view ticks (32) weigh more than the keys (24).
+- A state: 15 bytes of fields, then the state, whose size grows with the
+  bullets in flight. With random bots, naive and prediction send the same
+  states (86.1 bytes: same keys, same server game); with aiming bots, 120
+  and 112, since the bots fire and play differently under each method.
+- A peer message: 24 bytes of fields (kind, tick, count, advantage, hash
+  and its tick, ack, resend count), then 8 ticks of 3 bytes: 48 bytes.
+  Then the keys the other peer has not acknowledged yet and that fall
+  outside the 8: sent again on every packet (4 bytes plus 3 a tick).
+
+So the two expectations hold: the states weigh more than the keys (103
+against 71 bytes for naive), and the 8 repeated ticks are most of a key
+message. Real UDP agrees: task 17.1's match over sockets at the same
+conditions sent 64.5 bytes a packet, against 64.3 here.
+
+**Rollback costs more with the round trip, not with losses.** Its mean
+packet at 0% loss: 48.0 bytes at 30 ms, 54.0 at 100, 64.0 at 150, 73.0 at
+200. An acknowledgement takes a round trip to come back, so at 150 ms about
+4 ticks beyond the 8 newest are always unacknowledged, and sent again on
+every packet with no loss at all; at 200 ms about 7. That is a third more
+payload at 150 ms and half more at 200 than the 8 ticks alone. The resend
+was added for long bursts (more than 8 losses in a row); task 17.3 will
+weigh it against what it buys.
+
+**Losses change almost nothing.** From 0 to 10% loss, no mean on the wire
+moves by more than 0.56%: a lost packet was sent and is counted, and each
+machine sends one packet a tick whatever arrives. Only rollback's resends
+grow a little (64.0 to 64.7 bytes at 150 ms).
+
+**Checked:** `measure.py` remade every CSV: the 13 older ones (step 7 grid,
+steps 9 to 16) have the same content as before, line endings aside, and
+step17-bandwidth.csv came out byte for byte as a first run by hand; the
+step 7 timing files were restored. The chart's note says 0 and 10% loss
+move no point by more than 1%: 0.56% at most, computed from the CSV. Four
+builds without a warning, ctest 4/4. `--bandwidth` with `--timing` or with
+another sweep is refused (usage, exit 2).
