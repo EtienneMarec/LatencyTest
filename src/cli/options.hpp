@@ -49,10 +49,11 @@ inline constexpr const char* kUsage =
     "  --limit 8        rollback: most ticks played with guessed keys, 1 to 30\n"
     "  --late 0         rollback: ticks player 2 starts after player 1\n"
     "  --sync on        rollback: a player ahead of the other waits for it: on, or off\n"
-    "  --guess-budget 2 adaptive: ticks of the opponent's keys guessed; the input\n"
+    "  --guess-budget 5 adaptive: ticks of the opponent's keys guessed; the input\n"
     "                   delay is the one-way trip minus this, 0 to 6, set at round\n"
     "                   starts (--delay is the first one)\n"
-    "  --smooth 0       adaptive: ticks the opponent glides over after a correction\n"
+    "  --smooth 3       adaptive: ticks the opponent glides over after a correction\n"
+    "                   (0: they jump, as with rollback)\n"
     "  --weapon bullets slow bullets, or hitscan: an instant shot along the aim\n"
     "  --arena open     open, walls, peek (one corner) or crossing (an open lane)\n";
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "bots/duelist.hpp"
@@ -13,10 +14,14 @@ using namespace std::chrono_literals;
 
 namespace {
 
+// A budget of 2 and no smoothing, whatever the defaults: the cases below
+// were worked out for these values.
 methods::Settings adaptive(sim::Weapon weapon, sim::Arena arena, int first_delay = 2) {
     return {.method = methods::Method::kAdaptive,
             .rules = {.weapon = weapon, .arena = arena},
-            .input_delay_ticks = first_delay};
+            .input_delay_ticks = first_delay,
+            .guess_budget_ticks = 2,
+            .smooth_ticks = 0};
 }
 
 net::Conditions one_way(std::chrono::milliseconds latency) {
@@ -95,6 +100,27 @@ TEST_CASE("at 200 ms round trip and a budget of 2, the delay is 4 from the first
         REQUIRE_FALSE(peer.metrics().delay_changes.empty());
         CHECK(peer.metrics().delay_changes[0].frame < sim::kFreezeTicks);
         CHECK(peer.metrics().delay_changes.back().to == 4);
+    }
+}
+
+TEST_CASE("with the defaults, the delay is 0 at the target conditions and 1 at 200 ms") {
+    // A budget of 5: one-way trips of 5 and 6 ticks (11 and 14 for a key and
+    // its answer), jitter and losses included.
+    const methods::Settings defaults{.method = methods::Method::kAdaptive,
+                                     .rules = {.weapon = sim::Weapon::kHitscan,
+                                               .arena = sim::Arena::kCrossing}};
+    CHECK(defaults.guess_budget_ticks == 5);
+    CHECK(defaults.smooth_ticks == 3);
+    for (const auto& [latency, delay] : {std::pair{75ms, 0}, std::pair{100ms, 1}}) {
+        net::Conditions conditions = net::kTargetConditions;
+        conditions.latency = latency;
+        methods::Session game(conditions, 1, defaults);
+        play_match(game, 1);
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            CAPTURE(latency.count());
+            CHECK(game.peer(player).input_delay() == delay);
+            CHECK(game.peer(player).metrics().limit_waits < 60);
+        }
     }
 }
 

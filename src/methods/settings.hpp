@@ -121,11 +121,17 @@ struct Settings {
     // Each peer sets its own input delay to the one-way trip it measures
     // minus this budget (0 to kMaxAdaptiveDelay), at round starts, where keys
     // have no effect. input_delay_ticks is the delay before the first change.
-    int guess_budget_ticks = 2;
+    // 5: delay 0 up to 150 ms round trip, where each tick of delay costs
+    // refused shots; from 200 ms, a delay that keeps the guesses under
+    // rollback_limit (6, the most, freezes the game 5 s a match at 200 ms).
+    // docs/journal.md, step 16, the defaults.
+    int guess_budget_ticks = 5;
     // Adaptive: when a correction moves the opponent on screen by more than
     // a step, the screen glides them to their place over this many ticks
-    // instead. 0: they jump, as with rollback. Display only.
-    int smooth_ticks = 0;
+    // instead. 0: they jump, as with rollback. Display only. 3: at 150 ms,
+    // the opponent jumps 54 times a match instead of 308, for 1.5% of seen
+    // hits refused (6 ticks: 17 hits behind cover).
+    int smooth_ticks = 3;
     // Rollback: the most ticks a player may play with guessed keys. Past it,
     // the player waits for the opponent's keys. At most kMaxRollbackLimit.
     int rollback_limit = 8;
