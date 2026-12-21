@@ -46,8 +46,10 @@ it shows.
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
   step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv,
-  step17-*.csv and their charts; step7-grid.csv, step10-rewind.csv, step11-*.csv,
-  step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv and step17-*.csv must not change (the step 7 timing files do change: restore them unless times are the point)
+  step17-*.csv, step18-*.csv and their charts; step7-grid.csv, step10-rewind.csv,
+  step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv, step17-*.csv and
+  step18-*.csv must not change (the step 7 timing files do change: restore them unless times
+  are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - Showcase: `python scripts/showcase_table.py` prints the README's summary table (four
@@ -58,13 +60,16 @@ it shows.
 - Peeker's advantage: `latency_hit_tool --peek > docs/data/step13-peek.csv` plays the step 13
   duels; `python scripts/peek_table.py` prints its tables
 - Bursts and stalls: network options `--burst <packets>`, `--spike-every <ms>`,
-  `--spike-length <ms>` (off by default); a route change, `--rtt-change <ms>@<s>` (off by
-  default, step 18); `latency_delay_tool --spikes` and
+  `--spike-length <ms>` (off by default); `latency_delay_tool --spikes` and
   `latency_hit_tool --spikes` play the step 14 sweeps into docs/data/step14-network.csv and
   step14-duels.csv; `python scripts/spike_table.py` prints their tables
-- Adaptive (step 16): `--method adaptive [--guess-budget 5] [--smooth 3] [--adapt once|follow]`
-  (follow: step 18); `latency_delay_tool
-  --adaptive` and `latency_hit_tool --adaptive` play the step 16 sweeps into
+- Route change (step 18): network option `--rtt-change <ms>@<s>` (off by default);
+  `latency_delay_tool --routes` (by 5 s) and `--route-trace` (by second) play the step 18
+  sweeps into docs/data/step18-routes.csv and step18-trace.csv (must not change);
+  `python scripts/route_table.py` prints their tables
+- Adaptive (step 16): `--method adaptive [--guess-budget 5] [--smooth 3]`, and
+  `--adapt once|follow` (step 18); `latency_delay_tool --adaptive` and
+  `latency_hit_tool --adaptive` play the step 16 sweeps into
   docs/data/step16-network.csv and step16-duels.csv (must not change);
   `python scripts/adaptive_table.py` prints their tables
 - Bandwidth (step 17): `latency_delay_tool --bandwidth` plays the four methods at 30 to 200 ms

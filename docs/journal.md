@@ -3009,3 +3009,100 @@ gives back the delay chosen for the old round trip (17 to 7 ms); up, it
 takes the delay the new one needs, and the waits at the rollback limit
 (each a frozen frame) fall by 8 to 17 times. Task 18.3 measures it on 8
 seeds and both kinds of bots.
+
+## 2026-12-21: step 18, task 18.3: does following the round trip pay?
+
+`latency_delay_tool --routes` plays prediction, rollback (delay 2) and
+adaptive (budget 5, smoothing 3) choosing its delay once or following, on
+two route changes at 20 s: 50 to 200 ms and 200 to 50 ms round trip, 5%
+loss, the target jitter, seeds 1 to 8, both kinds of bots (128 matches).
+Each row is one match and 5 s of it, with what was measured in those 5 s:
+the play function marks where every list and count stood at the start of
+the window, so nothing in the game or the methods changed. A key's delays
+count in the window where the screen showed it. `--route-trace` plays the
+same with seed 1 and random bots, by second, for the chart.
+`scripts/route_table.py` prints the tables; `measure.py` remakes
+docs/data/step18-routes.csv and step18-trace.csv and draws
+docs/media/step18-routes.png.
+
+**Checked:** four builds without a warning, ctest 4/4; `measure.py`: every
+older CSV has the same content as before, and both step 18 CSVs are the
+same as the first run's.
+
+**From 50 to 200 ms** (per player; frozen: frames a peer waits at the
+rollback limit; both kinds of bots):
+
+| method | period | own key delay | opponent's | opponent jumps/s | frozen frames/s | keys missing a match |
+|---|---|---:|---:|---:|---:|---:|
+| prediction | 5 to 20 s | 0 | 145 ms | 0 | 0 | 2.5 |
+| | 20 to 25 s | 0 | 341 ms | 0.25 | 0 | 594 |
+| | 25 s to the end | 0 | 7,369 ms | 0 | 0 | 4,200 |
+| rollback | 5 to 20 s | 33 ms | 36 ms | 0.12 | 0 | 0 |
+| | 25 s to the end | 33 ms | 110 ms | 2.31 | 0.01 | 0 |
+| adaptive once | 25 s to the end | 0.7 ms | 110 ms | 5.44 | 2.46 | 0 |
+| adaptive follow | 20 to 25 s | 8.9 ms | 111 ms | 5.40 | 1.14 | 0 |
+| | 25 s to the end | 16.8 ms | 110 ms | 4.93 | 0.22 | 0 |
+
+(Adaptive before the change, once and follow alike: delay 0, 34 ms, 1.89
+jumps/s, nothing frozen.)
+
+**From 200 to 50 ms:**
+
+| method | period | own key delay | opponent's | opponent jumps/s | frozen frames/s |
+|---|---|---:|---:|---:|---:|
+| prediction | 5 to 20 s | 0 | 297 ms | 0 | 0 |
+| | 25 s to the end | 0 | 297 ms | 0 | 0 |
+| rollback | 5 to 20 s | 33 ms | 110 ms | 2.10 | 0.01 |
+| | 25 s to the end | 33 ms | 37 ms | 0.21 | 0 |
+| adaptive, both | 5 to 20 s | 16.8 ms | 110 ms | 4.46 | 0.19 |
+| adaptive once | 25 s to the end | 16.7 ms | 34 ms | 0.35 | 0 |
+| adaptive follow | 20 to 25 s | 7.2 ms | 35 ms | 1.96 | 0 |
+| | 25 s to the end | 0 | 34 ms | 2.05 | 0 |
+
+**Prediction cannot take a route change** (task 18.1's finding, now on 128
+matches). Up, its server, paced by the first keys, receives every key after
+the change too late: 594 of the 600 keys of the 5 s after it, then all
+4,200 of the last 35 s (60 a second, 2 players), are missing in every
+match. Each is played as the previous one, so from about 20 s on the server
+plays the last key it got in time until the end: the players stop
+answering. The 7 s of opponent's key delay are not keys that got through:
+a change counts as seen once a screen shows, for some later tick, the key
+the player held at that tick (`Session::measure_delays`), and now and then
+the key the server keeps playing is the one held.
+Down, nothing breaks, but the opponent stays 297 ms behind where 145 ms
+would do, for the rest of the match.
+
+**Rollback** follows the network by itself: its opponent's delay is the
+new one way plus its 2 ticks within the 5 s after the change. Its fixed
+delay costs 33 ms of own key delay everywhere.
+
+**Following pays when the round trip rises.** With the delay chosen at
+50 ms (0), the peer at 200 ms guesses more ticks than the rollback limit
+allows and freezes 2.46 frames a second for the rest of the match (about 1
+s frozen in 40). Following raises the delay to 1 about 2 to 3 s after the
+change (the trace: 22 s) and freezes 0.22 frames a second, 11 times fewer,
+for 17 ms of own key delay.
+
+**When it drops, following is a choice.** It gives back the 17 ms of own
+key delay, at the cost of 6 times more opponent jumps (2.05 a second
+against 0.35): with delay 0 the peer guesses 2 ticks of the opponent's keys
+instead of 1. That is the trade the guess budget of 5 makes on purpose
+(step 16: each tick of delay refuses shots seen on target), not a cost of
+following.
+
+**After the change, following plays as if the match had started on the
+new route.** From 25 s, `follow` from 50 to 200 ms gives 16.8 ms, 110 ms,
+4.93 jumps/s and 0.22 frozen frames/s; adaptive on 200 ms from the start
+(the other scenario's first 20 s) gives 16.8 ms, 110 ms, 4.46 and 0.19. From
+200 to 50 ms: 0 ms, 34 ms, 2.05 jumps/s, against 0 ms, 34 ms and 1.89 on 50
+ms from the start. Only the 5 s after the change differ, while the
+measures (the median of the last 16 round trips) and the two looks agree.
+
+The aiming bots alone give the same frozen frames and missing keys (they
+depend on packets, not on keys); their jumps differ from the random bots' by
+up to 57% (adaptive at 50 ms: 2.31 a second against 1.47), with every
+comparison above going the same way: up, `follow` jumps less than `once`
+(4.74 against 4.93, 5.11 against 5.95); down, 5 to 6 times more (2.20
+against 0.40, 1.90 against 0.29).
+`once` stays the default, so step 16's data stays as it was; `follow` is
+what a real match on a changing route would want.

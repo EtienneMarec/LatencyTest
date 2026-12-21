@@ -133,6 +133,16 @@ python scripts/history_table.py
 build/msvc/src/tools/Release/latency_delay_tool.exe --method prediction --history 4
 ```
 
+Play prediction, rollback and adaptive (`once` and `follow`) through two
+route changes at 20 s, 50 to 200 ms and 200 to 50 ms, by 5 s of match
+(`--routes`, step 18), or one match of each by second (`--route-trace`):
+
+```
+build/msvc/src/tools/Release/latency_delay_tool.exe --routes > docs/data/step18-routes.csv
+build/msvc/src/tools/Release/latency_delay_tool.exe --route-trace > docs/data/step18-trace.csv
+python scripts/route_table.py
+```
+
 Remake every measure and chart of steps 7 and 10 (builds in Release first, about a minute;
 needs Python with matplotlib). `latency_bench` alone prints the cost of a
 rollback by depth:

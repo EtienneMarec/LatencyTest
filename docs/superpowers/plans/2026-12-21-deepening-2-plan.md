@@ -216,3 +216,11 @@ measured budget. Then the docs.
   down, no key lost, same hashes; UDP 6 out of 6. First numbers: following
   trades own key delay for freezes (150 to 300 ms: waits at the limit 1,773
   to 104, own key delay 4.8 to 43 ms).
+- Task 18.3: `latency_delay_tool --routes` and `--route-trace`,
+  docs/data/step18-routes.csv and step18-trace.csv, scripts/route_table.py,
+  docs/media/step18-routes.png. Step 18 done. Following beats a delay chosen
+  once when the round trip rises (frozen frames 2.46 to 0.22 a second, for
+  17 ms of own key delay); when it drops it gives back 17 ms for 6 times
+  more opponent jumps, the guess budget's trade. After 5 s it plays as if
+  the match had started on the new route. Prediction cannot take a rise:
+  every key after it is missing. `once` stays the default.

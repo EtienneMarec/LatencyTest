@@ -65,6 +65,14 @@ matches for 31% fewer bytes), and rollback, which also sends again what the
 other has not acknowledged, plays the same matches with 1
 ([step 17](docs/journal.md#2026-12-21-step-17-task-173-what-the-repeated-keys-cost-and-buy)).
 
+When the round trip changes during a match, prediction's server keeps the
+pace of the first keys: from 50 to 200 ms, every key after the change
+arrives too late and the players stop answering. Rollback follows by
+itself, and adaptive can follow too (`--adapt follow`): 11 times fewer
+frozen frames than a delay chosen once, for 17 ms of own key delay
+([chart](docs/media/step18-routes.png),
+[step 18](docs/journal.md#2026-12-21-step-18-task-183-does-following-the-round-trip-pay)).
+
 ## Hit registration
 
 **With instant shots, the shooter, the target and the server each see a
