@@ -27,6 +27,12 @@ Step 14: plays random bots and duels on networks with losses in bursts and
 stalls into docs/data/step14-network.csv and docs/data/step14-duels.csv (the
 same bytes every run) and draws docs/media/step14-spikes.png;
 scripts/spike_table.py prints the tables.
+
+Step 15: traces one shot of crossing at 30/200 ms, seed 1, under prediction
+with the rules present and rewind (ticks 135 to 160) and under rollback (its
+first hit, ticks 250 to 272), into docs/data/step15-*.csv (the same bytes every
+run), and draws each as a space-time diagram, docs/media/step15-*.png, with
+scripts/timeline.py.
 """
 
 import argparse
@@ -52,6 +58,17 @@ TRADES = DATA / "step11-trades.csv"
 PEEK = DATA / "step13-peek.csv"
 SPIKE_NETWORK = DATA / "step14-network.csv"
 SPIKE_DUELS = DATA / "step14-duels.csv"
+# Step 15: name, trace range, method options, title.
+SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
+TRACES = [
+    ("present", "135,160", ["--method", "prediction", "--hit-rule", "present"],
+     "Prediction, rule present: Red's shot reaches the server after Blue is behind cover"),
+    ("rewind", "135,160", ["--method", "prediction", "--hit-rule", "rewind",
+                           "--rewind-limit", "1000"],
+     "Prediction, rule rewind: the server tests Red's shot as Red saw it, and hits"),
+    ("rollback", "250,272", ["--method", "rollback"],
+     "Rollback: no server, each screen shows the hit once it has Red's key"),
+]
 
 METHODS = ["naive", "prediction", "rollback"]
 LABELS = {"naive": "Naive", "prediction": "Prediction", "rollback": "Rollback"}
@@ -86,6 +103,9 @@ def measure():
     run([TOOLS / "latency_hit_tool.exe", "--peek"], PEEK)
     run([TOOLS / "latency_delay_tool.exe", "--spikes"], SPIKE_NETWORK)
     run([TOOLS / "latency_hit_tool.exe", "--spikes"], SPIKE_DUELS)
+    for name, ticks, method, _ in TRACES:
+        run([TOOLS / "latency_hit_tool.exe", "--trace", ticks, *SHOT, *method],
+            DATA / f"step15-{name}.csv")
 
 
 def read(path):
@@ -226,6 +246,9 @@ def plot():
     plot_rewind(plt)
     plot_peek(plt)
     plot_spikes(plt)
+    for name, _, _, title in TRACES:
+        run([sys.executable, ROOT / "scripts" / "timeline.py", DATA / f"step15-{name}.csv",
+             MEDIA / f"step15-{name}.png", "--title", title, "--rtt", "30,200"])
 
 
 REWIND_LIMITS = [0, 50, 100, 150, 200, 300, 500, 800, 1000]
