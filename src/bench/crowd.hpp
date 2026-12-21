@@ -13,8 +13,8 @@
 // and of the state to save and restore, grows with the crowd.
 //
 // The crowd lives outside sim::State on purpose: inside it, even empty, it
-// made every copy of the state and every match slower (see the journal,
-// step 19). Players, bullets and shots never see it.
+// made every copy of the state and every match slower
+// (docs/steps.md, step 19). Players, bullets and shots never see it.
 namespace bench {
 
 inline constexpr std::int32_t kBodyRadius = 4 * sim::kUnitsPerPixel;

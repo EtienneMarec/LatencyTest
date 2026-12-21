@@ -120,7 +120,7 @@ struct Settings {
     // Prediction: how far behind the newest state received the opponent is
     // shown, in ticks, so that a late or lost state can be waited for or
     // filled in. 3 is the smallest with no opponent jump at the target
-    // conditions (docs/journal.md, step 4).
+    // conditions (docs/steps.md, step 4).
     int interpolation_ticks = 3;
     // All in the present by default: a bullet then touches the player it
     // hits, at the cost of appearing ahead of the opponent who fires it.
@@ -138,7 +138,7 @@ struct Settings {
     // Rollback: ticks between a key press and the game tick it is played at.
     // Each one delays the player's own keys, and gives the opponent's keys one
     // more tick to arrive before they are needed. 2 was chosen after the
-    // measures at the target conditions (docs/journal.md, step 5).
+    // measures at the target conditions (docs/steps.md, step 5).
     int input_delay_ticks = 2;
     // Adaptive: the ticks of the opponent's keys a player accepts to guess.
     // Each peer sets its own input delay to the one-way trip it measures
@@ -147,7 +147,7 @@ struct Settings {
     // 5: delay 0 up to 150 ms round trip, where each tick of delay costs
     // refused shots; from 200 ms, a delay that keeps the guesses under
     // rollback_limit (6, the most, freezes the game 5 s a match at 200 ms).
-    // docs/journal.md, step 16, the defaults.
+    // docs/steps.md, step 16, the defaults.
     int guess_budget_ticks = 5;
     // Adaptive: when a correction moves the opponent on screen by more than
     // a step, the screen glides them to their place over this many ticks
@@ -168,16 +168,16 @@ struct Settings {
     // message carries, 1 to protocol::kInputHistory (8, the most). Keys to
     // the server are lost for good when that many messages in a row are;
     // a rollback peer also sends again what the other has not acknowledged.
-    // Only what is encoded changes. docs/journal.md, step 17.
+    // Only what is encoded changes. docs/steps.md, step 17.
     int input_history_ticks = 8;
     // Adaptive with slow bullets: whether the delay follows the round trip
-    // all match long (see RollbackPeer::follow_delay). docs/journal.md,
+    // all match long (see RollbackPeer::follow_delay). docs/steps.md,
     // step 18.
     Adapt adapt = Adapt::kOnce;
     // Naive and prediction: whether the server follows a round trip that
     // changes during the match (see Server), and with prediction, whether the
     // tick the opponent is shown at does (see PredictionClient).
-    // docs/journal.md, step 20.
+    // docs/steps.md, step 20.
     Pace pace = Pace::kOnce;
 };
 

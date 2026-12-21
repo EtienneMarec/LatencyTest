@@ -833,7 +833,7 @@ def plot_routes(plt):
             "5, smoothing 3); the round trip it measures counts whole ticks, plus the tick the answer waits, so it reads above the network's. A frozen frame is a tick a peer waits because it has played "
             "as many ticks with guessed keys as the rollback limit (8) allows. Prediction is "
             "left out: its server keeps the pace of the first keys, and from 50 to 200 ms every "
-            "key after the change arrives too late (docs/journal.md, step 18). Data: "
+            "key after the change arrives too late (docs/steps.md, step 18). Data: "
             "docs/data/step18-trace.csv; 8 seeds and both bots in docs/data/step18-routes.csv.")
     figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
                 ha="left", va="bottom")

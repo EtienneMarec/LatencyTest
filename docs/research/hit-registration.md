@@ -155,9 +155,9 @@ both hunt), with prediction unless stated, at 5% loss, 8 seeds, both seat
 orders. The numbers come from the current data in `docs/data` (steps 9 to 11,
 printed by `scripts/hit_table.py` and `scripts/rule_table.py`; step 13, the
 peeker's advantage in ms, printed by `scripts/peek_table.py`) and, for the
-duels at 0 ms, from the commands in the [journal](../journal.md) entry of step
-12, task 4. Some older journal entries give numbers from before the
-corrections of 2026-12-19; the data here is the current one. "Reasoning" marks
+duels at 0 ms, from `latency_hit_tool --arena peek --rtt 0 --jitter 0 --loss 0
+--duplicate 0 --reorder 0` with prediction and rollback, seeds 1 to 8.
+"Reasoning" marks
 what was explained but not measured separately. These are bots in a 2D model,
 not the games: a verdict says whether the model behaves as the claim says, not
 whether the game does.

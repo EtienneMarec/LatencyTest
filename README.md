@@ -82,9 +82,8 @@ Random bots, means of 8 matches (`python scripts/showcase_table.py`):
 Naive is late on everything. Prediction and rollback trade the same thing: an
 opponent who is smooth but old, or recent but who jumps when a guess of their
 keys was wrong. Adaptive spreads each jump over 3 frames; with these bots,
-which turn sharply, one jump becomes up to three smaller ones, while in duels
-it removes most of them
-([why](docs/journal.md#2026-12-21-why-smoothing-adds-jumps-with-random-bots-and-removes-them-in-duels)).
+which turn sharply, one jump becomes up to three smaller ones. In duels, where
+players correct their aim a little at every tick, it removes most of them.
 
 ![Opponent jumps and corrections per match, by round trip and loss](docs/media/step7-jumps.png)
 
@@ -285,7 +284,10 @@ side; `--aim` lets bots play. `measure.py` remakes the measures and the charts
 
 - [Usage](docs/usage.md): every option and every tool.
 - [Steps](docs/steps.md): the 20 steps of the project, each with its proof.
-- [Journal](docs/journal.md): what was tried, measured and abandoned.
 - [Reading notes](docs/research/hit-registration.md): how published games
   register hits.
-- [Plans](docs/plans): what was planned before each part.
+
+## License
+
+[MIT](LICENSE). raylib (zlib) and doctest (MIT) are downloaded by CMake and
+keep their own licenses.
