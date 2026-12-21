@@ -3,14 +3,17 @@
 # measured as one CSV. Each match lasts about a minute.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1 -Out udp.csv
+#   powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1 -Network "--spike-every 5000 --spike-length 300"
 #
 # Runs: seeds 1 to 4 at the target conditions; then player 2's clock 1% fast,
-# with and without the players waiting for each other.
+# with and without the players waiting for each other. -Network adds network
+# options to every run, for both players.
 
 param(
     [string]$Peer = "build/msvc/src/tools/Release/latency_peer.exe",
     [string]$Out = "udp-proof.csv",
-    [string]$Work = "$env:TEMP\latency-udp-proof"
+    [string]$Work = "$env:TEMP\latency-udp-proof",
+    [string]$Network = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,7 +35,7 @@ foreach ($run in $runs) {
     foreach ($player in 0, 1) {
         $rate = if ($player -eq 1) { $run.Rate } else { "1.0" }
         $arguments = "--player $player --clock-rate $rate --hashes $Work\$($run.Name)-$player.csv " +
-                     "--seed $($run.Seed) --sync $($run.Sync)"
+                     "--seed $($run.Seed) --sync $($run.Sync) $Network"
         $processes += Start-Process -FilePath $Peer -ArgumentList $arguments -NoNewWindow -PassThru `
             -RedirectStandardOutput "$Work\$($run.Name)-$player.out" `
             -RedirectStandardError "$Work\$($run.Name)-$player.err"

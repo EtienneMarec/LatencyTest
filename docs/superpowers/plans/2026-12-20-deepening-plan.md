@@ -119,6 +119,24 @@ four builds.
 
 ## Step 14: losses in bursts, and lag spikes
 
+**Refinements** (see the journal, step 14):
+- Stalls have a generator of their own, apart from the burst one; the gap
+  between stall starts is uniform between half and one and a half times
+  `spike_every`, and the length is fixed (not drawn).
+- The longest freeze counts ticks with no newer key of the opponent on
+  screen, from the first key to the end of the match; "the opponent did not
+  move" counted bots that stood still.
+- The sweep found a rollback hang: more than 7 lost messages in a row lost
+  inputs for good. Fixed before measuring: messages carry an `ack` and resend
+  what lies between it and the newest 8 inputs (protocol version 6, so step
+  16's bump is to 7). A regression test plays bursts of 8.
+- One chart with two panels against the network, rather than one per measure.
+- The video uses seed 1 with a stall about every 4 s: Blue's incoming link
+  stalls at tick 172, and it is the same link (same seed) under prediction
+  and rollback.
+- `scripts/udp_proof.ps1 -Network "<options>"` passes network options to both
+  peers.
+
 **Question.** Every loss so far is independent (5% means each packet, alone,
 has a 1 in 20 chance). Real losses come in bursts, and real connections stall
 (Wi-Fi scans, a busy router): every packet late by hundreds of ms, then all at
@@ -154,6 +172,8 @@ and the data of steps 7 to 11 does not move.
     existing one, with bursts on).
 - `--burst <packets>` in the options (one value, or one per player).
 
+Done on 2026-12-21.
+
 ### Task 2: spikes
 
 - Tests: packets sent during a stall arrive together at its end plus their
@@ -163,6 +183,8 @@ and the data of steps 7 to 11 does not move.
 - `--spike-every <ms>` and `--spike-length <ms>`.
 - `ImpairedTransport` gets both for free: the UDP proof can be run with
   stalls, as a check that a real peer survives one.
+
+Done on 2026-12-21.
 
 ### Task 3: the sweep
 
@@ -179,6 +201,8 @@ and the data of steps 7 to 11 does not move.
 - `docs/data/step14-network.csv`, `step14-duels.csv`, a chart per measure
   against the stall length.
 
+Done on 2026-12-21.
+
 ### Task 4: one stall on video, and the write-up
 
 - `latency_app --compare --left prediction --method rollback --frames ...`
@@ -191,6 +215,8 @@ and the data of steps 7 to 11 does not move.
 
 **Check.** The five CSVs unchanged (features off); the UDP proof with a stall
 every 5 s of 300 ms: the same hashes on both processes.
+
+Done on 2026-12-21.
 
 ## Step 15: a space-time diagram of one shot
 

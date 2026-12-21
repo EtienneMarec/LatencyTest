@@ -1792,3 +1792,226 @@ must not change.
 
 **Not checked.** `crossing` records sight events too, but no table uses them.
 Why rollback's matches differ at 200/200 (task 2 entry).
+
+## 2026-12-21: step 14, tasks 1 and 2: losses in bursts, and stalls
+
+Plan: [step 14](superpowers/plans/2026-12-20-deepening-plan.md).
+
+**What was added.** Two new network options, both off by default. They are
+per player, like the others.
+
+- `--burst <packets>`: losses come in bursts of that many packets on average,
+  while keeping the same share lost. It is a two-state model (Gilbert): in a
+  bad stretch every packet is lost, and a bad stretch ends with chance
+  1 / burst at each packet. The chance of starting one is set so that the
+  long-run share of bad packets is the loss percentage.
+- `--spike-every <ms>` and `--spike-length <ms>`: the link stalls about every
+  `every` ms (the gap is uniform between half and one and a half times
+  `every`) for `length` ms. A packet sent during a stall leaves when the stall
+  ends, then takes its normal latency and jitter: everything sent during it
+  arrives in a bunch.
+
+**The rule on random draws still holds.** Each packet still makes the same 5
+draws. The burst state and the stall times come from two other generators,
+each seeded from the link's seed. So bursts change only which packets are
+lost, and stalls only when packets leave. With bursts of 1, the fates of 200
+packets are the recorded ones, packet by packet. The stall times are the same
+whether one packet per tick or none is sent.
+
+**Tests.** Over 1,000,000 packets at 5% loss with bursts of 2, 4 and 8, the
+share lost is within 0.2 points of 5% and the mean run of losses within 0.2
+of the burst. Independent losses give runs of 1/0.95 on average. Packets sent
+during a stall arrive in order at its end plus their own delay, to the
+microsecond. Stalls change no loss, bursts change no arrival time, and the
+options reject 0 and values above 100 packets, 60 s and 10 s.
+
+**Failure.** The first stall test expected times in whole ms and was off by
+one (1094 against 1095): delivery times are in µs, rounded up to the ms when
+read. The test now computes in µs.
+
+## 2026-12-21: step 14, task 3: the sweep, and a rollback bug it found
+
+Plan: [step 14](superpowers/plans/2026-12-20-deepening-plan.md).
+
+**The new measure: the longest freeze.** For each screen: the most ticks in a
+row in which what it shows of the opponent came from no newer key. Counting
+starts at the first key, which takes a whole trip to arrive, and stops once
+the screen shows the match over. Under a server, a server's copy of a missing
+key counts as that key, so only the down link's stalls count. Under rollback,
+the opponent's link counts too: see below. Test: on a perfect network, 0 for
+every method; with a 500 ms stall about every 5 s, at least 29 ticks minus
+what interpolation hides (3 ticks). Measured on random bots, seed 3 (calm, then with
+stalls): naive 3 then 30 ticks, prediction 3 then 27, rollback 3 then 50.
+
+**Failures on the way to that definition.**
+
+1. "The opponent moved on their own screen and stayed still on mine": naive
+   counted 14 ticks with stalls, because a random bot often stands still.
+2. "The run since they last moved on their own screen": naive counted 42
+   ticks on a calm network, for the same reason.
+3. "No newer input tick": 2, 5 and 2 ticks on a perfect network, and 12 for
+   naive on a calm one. The cause was the start of the match, before any key
+   can have arrived. Counting from the first key fixed it.
+4. The tools play 2 s more after the match ends so the last packets arrive.
+   Those 2 s counted as one long freeze (about 2,000 ms on every row). The
+   count now stops at the end of the match.
+
+**The bug: under losses in bursts, rollback matches never ended.**
+`latency_delay_tool --spikes` never returned, and its memory passed 5 GB.
+
+- Where: rollback only, with bursts of 2 (seeds 1, 2, 5, 6 and 7, both kinds
+  of bots) and with bursts of 4 and 8 (every seed). Stalls and the other
+  methods were fine.
+- Mechanism: a rollback message carries the sender's 8 newest inputs and no
+  acknowledgement. When more than 7 messages in a row are lost, some inputs
+  are in none of the messages that arrive, so they are lost for good. The
+  other peer reaches its rollback limit (8 ticks), waits for them forever,
+  and so does the sender after it. The session kept ticking while its
+  vectors grew.
+- This holds over real UDP too (`latency_peer`): 8 lost packets in a row are
+  enough. At 5% independent loss, 8 given packets are all lost with chance
+  0.05^8, about 4 in 10^11, which is why steps 5 to 13 never saw it.
+
+**The fix (protocol version 6).**
+
+- Each message now also carries `ack`: the newest tick up to which the
+  sender has every input of the other peer.
+- When that ack is older than the 8 inputs being sent, the message adds a
+  resend block: the inputs from ack + 1 onwards, at most 32, oldest first.
+- On arrival, inputs from both blocks are stored the same way, and copies
+  already known are ignored.
+- Messages grow from 22 to 43 bytes to 27 to 148 bytes. The resend block is
+  there only when there is a gap.
+- Test first: a rollback match with bursts of 8, seeds 1 to 3, must end within
+  twice the match length with no desync. On the old code the test fails for
+  all 3 seeds (the match is not over); on the new code it passes. Two message
+  tests cover the new layout and refuse a resend tick of 0 and a block of 33.
+- The 6 reference CSVs (steps 7, 9, 10, 11 and 13) are unchanged, the same
+  bytes, so the fix changes nothing where the old messages were enough.
+
+The server methods have the same 8-input window from client to server, with
+no ack either. There a lost input is not waited for: the server plays a copy
+of the last one, and the delay tool counts it in `missing_inputs` (9 per
+match with independent losses, 326 with bursts of 8). Prediction and naive
+therefore never hang, but they play wrong keys for longer.
+
+**The sweep.**
+
+- `latency_delay_tool --spikes`: random and aiming bots, as in step 7.
+- `latency_hit_tool --spikes`: duels in peek, crossing and walls.
+- Both use naive, prediction (present and rewind 1,000 ms) and rollback, at
+  150 ms round trip, 5% loss and 10 ms jitter, seeds 1 to 8.
+- Seven networks: losses one by one; bursts of 2, 4 and 8; and a stall of 100,
+  300 or 500 ms about every 5 s.
+- Into [`data/step14-network.csv`](data/step14-network.csv) and
+  [`data/step14-duels.csv`](data/step14-duels.csv). `scripts/spike_table.py`
+  prints the tables, and `scripts/measure.py` draws
+  [`media/step14-spikes.png`](media/step14-spikes.png).
+
+**Random bots: mean of 8 seeds (worst seed), ms.**
+
+| Network | Freeze: naive | prediction | rollback | Own key, worst: naive | rollback | Rollback limit waits (ticks, both peers) |
+|---|--:|--:|--:|--:|--:|--:|
+| one by one | 54 (67) | 44 (67) | 54 (67) | 235 | 33 | 0 |
+| bursts of 2 | 160 (217) | 158 (217) | 148 (200) | 310 | 94 | 35 |
+| bursts of 4 | 256 (300) | 258 (317) | 265 (350) | 388 | 192 | 165 |
+| bursts of 8 | 513 (850) | 510 (850) | 581 (850) | 723 | 475 | 363 |
+| stall 100 ms | 100 (100) | 58 (67) | 108 (117) | 277 | 73 | 41 |
+| stall 300 ms | 298 (300) | 248 (267) | 396 (450) | 540 | 335 | 572 |
+| stall 500 ms | 498 (500) | 446 (467) | 781 (900) | 840 | 642 | 1189 |
+
+Prediction never delays the player's own key: 0 ms in every network. No
+desync in any row.
+
+**What the measures say.**
+
+- A stall freezes the opponent for about its length. Under naive, exactly its
+  length: 100, 300 and 500 ms. Prediction's interpolation hides about 50 ms
+  of it (58, 248, 446).
+- Bursts of n packets freeze about as long as n ticks of packets, plus the
+  usual delay. Bursts of 8 come to 513 ms on average and 850 ms at worst. A
+  burst is worse than its share of lost packets suggests.
+- Rollback freezes longer than the stall: 781 ms for stalls of 500 ms. A
+  stall on either link stops news of the opponent. If my link to them
+  stalls, they reach their limit after 8 ticks and wait, and while they wait
+  they make no new keys for me to see. The two links stall at different
+  times, so the freezes can add up. Time sync then makes the peer that got
+  ahead wait (45 sync-wait ticks per match at 500 ms).
+- Rollback is the only method where a stall also freezes the player's own
+  circle: at the limit the whole game waits (own key to screen up to 850 ms).
+  Naive delays it too, but only by the trip to the server and back.
+- In duels, prediction with the present rule refuses more seen hits as the
+  stalls grow: 16% with losses one by one, 29% with stalls of 500 ms. Rewind
+  stays at 3% or less, and hits taken behind cover stay at 15 to 17%: the
+  rewind limit (1,000 ms) is never reached (worst rewind 683 ms). Naive stays
+  near 70% refused, and rollback at 13 to 16%.
+
+**Not looked into.** Prediction with rewind dropped 4 shots with stalls of
+500 ms and 2 with bursts of 8 (`shots_dropped`), and 0 elsewhere.
+
+**Proof.** Both CSVs are the same bytes from the MSVC and clang-cl Release
+builds (step14-network 54dfdde8c20365be, step14-duels 0f928d04b7bbb863). The 6
+older CSVs are unchanged, and redrawing the older charts gives the same files.
+All 4 builds pass their tests.
+
+Made with:
+
+```
+latency_delay_tool --spikes > docs/data/step14-network.csv
+latency_hit_tool --spikes > docs/data/step14-duels.csv
+python scripts/measure.py --plots-only
+python scripts/spike_table.py
+```
+
+## 2026-12-21: step 14, task 4: one stall on video, and the write-up
+
+Plan: [step 14](superpowers/plans/2026-12-20-deepening-plan.md). Tasks 1 to 3
+have their own entries above.
+
+**Video.** [`media/step14-spike.mp4`](media/step14-spike.mp4), 5 s. It shows
+Blue's screen with prediction on the left and with rollback on the right, at
+ticks 150 to 229 (1.3 s), slowed to a quarter of the speed.
+
+- Settings: seed 1, the target conditions, and a 500 ms stall about every 4 s.
+- The link into Blue (server to Blue under prediction, Red to Blue under
+  rollback) stalls from tick 172 to 202. Both methods draw that link from the
+  same seed, so it is the same stall. No other link reaches Blue's screen
+  before tick 224.
+- The stall ticks came from a throwaway program that builds each link's
+  `net::Impairment` and prints when `stall_end` moves. It is not kept.
+
+What the images show:
+
+- Prediction: Blue keeps moving with no delay while Red stands still. When
+  the stall ends, Red jumps, and Blue's own circle is corrected (the
+  corrections go from 0 to 15 by tick 218).
+- Rollback: after the rollback limit, the whole screen stops, Blue included,
+  until the stall ends. Then the game catches up.
+
+Made with:
+
+```
+latency_app --compare --left prediction --frames <dir> --from 150 --ticks 80 --method rollback --spike-every 4000 --spike-length 500 --seed 1
+ffmpeg -framerate 15 -start_number 150 -i <dir>/frame_%05d.png -frames:v 80 -c:v libx264 -crf 28 -pix_fmt yuv420p step14-spike.mp4
+```
+
+**The guesses written in the plan before the sweep, against the measures.**
+
+| Guess | Measured |
+|---|---|
+| Prediction's own circle keeps moving, then jumps back if the server repeated old keys | It keeps moving: own key to screen is 0 ms in every network. The server played copies of the lost keys (`missing_inputs` 9 per match with losses one by one, 631 with 500 ms stalls), and the corrections follow: 4 per match, then 231. |
+| Its opponent freezes, then jumps | Yes. The freeze is the stall minus about 50 ms of interpolation (446 ms for 500), and the opponent's jumps go from 0 to 23 per match. |
+| Rollback hits its 8-tick limit and waits, then plays many ticks again | Yes. Limit waits go from 0 to 1,189 ticks per match (both peers), and the longest replay is 8 ticks, the limit. Not guessed: the wait freezes the player's own circle too (up to 850 ms), and the freezes last longer than the stall (781 ms for 500), because either link's stall stops both peers. |
+| (Not guessed) | Rollback never ended a match with bursts of 2 or more. Found by the sweep and fixed (task 3). |
+
+**UDP proof with stalls.** `scripts/udp_proof.ps1` now takes `-Network`, and
+was run with `-Network "--spike-every 5000 --spike-length 300"`. All 6 runs
+gave the same hashes on both processes for 3,600 ticks, with no desync. Each
+player waited at the limit 276 to 322 ticks per match, and the longest replay
+was 8 ticks.
+
+**Also changed.** README (the step 14 row). `CLAUDE.md` (the new options and
+commands, and step14-*.csv added to the data that must not change).
+
+**Not checked.** The reading notes (docs/research) say nothing about bursts or
+stalls, so there was nothing to compare with them.

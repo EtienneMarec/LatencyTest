@@ -39,9 +39,9 @@ Target conditions: 150 ms round trip, 5% packet loss.
   journal (step 12, task 3)
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
-  step10-rewind.csv, step11-*.csv, step13-peek.csv and their charts; step7-grid.csv,
-  step10-rewind.csv, step11-*.csv and step13-peek.csv must not change (the step 7 timing files do change: restore them unless times
-  are the point)
+  step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv and their charts;
+  step7-grid.csv, step10-rewind.csv, step11-*.csv, step13-peek.csv and step14-*.csv must not
+  change (the step 7 timing files do change: restore them unless times are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - Rules: `python scripts/rule_table.py [--pair 30,200]` prints the step 11 tables from
@@ -49,8 +49,13 @@ Target conditions: 150 ms round trip, 5% packet loss.
   match's shots and hits taken
 - Peeker's advantage: `latency_hit_tool --peek > docs/data/step13-peek.csv` plays the step 13
   duels; `python scripts/peek_table.py` prints its tables
+- Bursts and stalls: network options `--burst <packets>`, `--spike-every <ms>`,
+  `--spike-length <ms>` (off by default); `latency_delay_tool --spikes` and
+  `latency_hit_tool --spikes` play the step 14 sweeps into docs/data/step14-network.csv and
+  step14-duels.csv; `python scripts/spike_table.py` prints their tables
 - UDP proof: `powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1` plays 6 matches
-  between two `latency_peer` processes (about 6 minutes) and compares their hashes
+  between two `latency_peer` processes (about 6 minutes) and compares their hashes;
+  `-Network "<options>"` adds network options, such as stalls, to every run
 
 ## Out of scope (remind the user if the work drifts)
 More than 2 players, matchmaking, accounts, encryption, anti-cheat,
