@@ -46,6 +46,12 @@ docs/media/step17-bandwidth.png; scripts/bandwidth_table.py prints the tables.
 Then plays every method with key histories of 1 to 8 ticks into
 docs/data/step17-history.csv (the same bytes every run);
 scripts/history_table.py prints its tables.
+
+Step 18: plays prediction, rollback and adaptive (once and follow) through
+two route changes at 20 s, 50 to 200 ms and 200 to 50 ms, by 5 s of match,
+into docs/data/step18-routes.csv, and one match of each by second into
+docs/data/step18-trace.csv (the same bytes every run), and draws
+docs/media/step18-routes.png; scripts/route_table.py prints the tables.
 """
 
 import argparse
@@ -75,6 +81,8 @@ ADAPTIVE_NETWORK = DATA / "step16-network.csv"
 ADAPTIVE_DUELS = DATA / "step16-duels.csv"
 BANDWIDTH = DATA / "step17-bandwidth.csv"
 HISTORY = DATA / "step17-history.csv"
+ROUTES = DATA / "step18-routes.csv"
+ROUTE_TRACE = DATA / "step18-trace.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -127,6 +135,8 @@ def measure():
     run([TOOLS / "latency_hit_tool.exe", "--adaptive"], ADAPTIVE_DUELS)
     run([TOOLS / "latency_delay_tool.exe", "--bandwidth"], BANDWIDTH)
     run([TOOLS / "latency_delay_tool.exe", "--histories"], HISTORY)
+    run([TOOLS / "latency_delay_tool.exe", "--routes"], ROUTES)
+    run([TOOLS / "latency_delay_tool.exe", "--route-trace"], ROUTE_TRACE)
 
 
 def read(path):
@@ -278,6 +288,7 @@ def plot():
     plot_spikes(plt)
     plot_adaptive(plt)
     plot_bandwidth(plt)
+    plot_routes(plt)
     for name, _, _, title in TRACES:
         run([sys.executable, ROOT / "scripts" / "timeline.py", DATA / f"step15-{name}.csv",
              MEDIA / f"step15-{name}.png", "--title", title, "--rtt", "30,200"])
@@ -724,6 +735,82 @@ def plot_bandwidth(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.07, 1, 0.94))
     path = MEDIA / "step17-bandwidth.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+def plot_routes(plt):
+    """One match of each route change, second by second: the round trip and
+    the delay adaptive chose, then the frames frozen at the rollback limit."""
+    rows = read(ROUTE_TRACE)
+    kinds = [("rollback", "", "Rollback, delay 2", COLORS["rollback"], "-"),
+             ("adaptive", "once", "Adaptive, chosen once", ADAPTIVE_COLOR, "--"),
+             ("adaptive", "follow", "Adaptive, following", ADAPTIVE_COLOR, "-")]
+
+    def series(route, method, adapt):
+        return [row for row in rows if (int(row["rtt_from_ms"]), int(row["rtt_to_ms"])) == route
+                and row["method"] == method and row["adapt"] == adapt
+                and float(row["window_s"]) == 1.0]
+
+    figure, panels = plt.subplots(2, 2, figsize=(14, 7.4), sharex=True,
+                                  gridspec_kw={"height_ratios": [1.2, 1]})
+    for column, route in enumerate([(50, 200), (200, 50)]):
+        top, bottom = panels[0][column], panels[1][column]
+        follow = series(route, "adaptive", "follow")
+        seconds = [float(row["window_start_s"]) + 1 for row in follow]
+        top.plot([0, 20, 20, 61], [route[0], route[0], route[1], route[1]], color=TEXT_SECONDARY,
+                 linewidth=1.2, linestyle=":", label="the network's round trip")
+        top.plot(seconds, [float(row["round_trip_median_ms"]) for row in follow],
+                 color="#8a8a8a", linewidth=1.4, label="round trip adaptive measures")
+        top.set_ylim(0, 260)
+        top.set_ylabel("round trip (ms)", fontsize=9.5, color=TEXT)
+        delay = top.twinx()
+        for method, adapt, label, color, line in kinds:
+            cells = series(route, method, adapt)
+            delay.step([float(row["window_start_s"]) + 1 for row in cells],
+                       [(int(row["delay_blue"]) + int(row["delay_red"])) / 2 for row in cells],
+                       where="post", color=color, linewidth=1.8, linestyle=line, label=label)
+        delay.set_ylim(-0.2, 3.2)
+        delay.set_yticks([0, 1, 2, 3])
+        delay.set_ylabel("input delay (ticks)", fontsize=9.5, color=TEXT)
+        for side in ("top",):
+            delay.spines[side].set_visible(False)
+        delay.spines["right"].set_color(GRID_LINE)
+        delay.tick_params(colors=TEXT_SECONDARY, labelsize=8.5)
+        top.set_title(f"Round trip {route[0]} ms, then {route[1]} ms from 20 s",
+                      fontsize=10.5, color=TEXT)
+        style(top)
+        for method, adapt, label, color, line in kinds:
+            cells = series(route, method, adapt)
+            bottom.plot([float(row["window_start_s"]) + 1 for row in cells],
+                        [int(row["limit_waits"]) / 2 for row in cells], color=color,
+                        linewidth=1.6, linestyle=line, label=label)
+        bottom.set_ylim(0, 5)
+        bottom.set_ylabel("frames frozen a second, per player", fontsize=9.5, color=TEXT)
+        bottom.set_xlabel("seconds of match", fontsize=8.5, color=TEXT_SECONDARY)
+        bottom.set_xlim(0, 61)
+        for ax in (top, bottom):
+            ax.axvline(20, color=GRID_LINE, linewidth=1.2, zorder=0)
+        style(bottom)
+        if column == 0:
+            handles = top.get_legend_handles_labels()
+            more = delay.get_legend_handles_labels()
+            top.legend(handles[0] + more[0], handles[1] + more[1], frameon=False,
+                       fontsize=8, loc="upper left")
+    figure.suptitle("A route change: following the round trip trades own key delay for "
+                    "freezes", x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("One match of each, seed 1, random bots, 5% loss and the target jitter, second by "
+            "second. Delays are the mean of both peers; adaptive uses its defaults (guess budget "
+            "5, smoothing 3); the round trip it measures counts whole ticks, plus the tick the answer waits, so it reads above the network's. A frozen frame is a tick a peer waits because it has played "
+            "as many ticks with guessed keys as the rollback limit (8) allows. Prediction is "
+            "left out: its server keeps the pace of the first keys, and from 50 to 200 ms every "
+            "key after the change arrives too late (docs/journal.md, step 18). Data: "
+            "docs/data/step18-trace.csv; 8 seeds and both bots in docs/data/step18-routes.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.06, 1, 0.95))
+    path = MEDIA / "step18-routes.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")

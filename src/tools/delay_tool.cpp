@@ -31,6 +31,13 @@
 // Its rows are --spikes' rows plus the history and the bytes a second each
 // player sent and was sent on the wire until the match ended (mean of the two).
 //
+// With --routes, plays prediction, rollback (delay 2) and adaptive (once and
+// follow) through two route changes at 20 s, 50 to 200 ms and 200 to 50 ms
+// round trip (5% loss, the target jitter), seeds 1 to 8, both kinds of bots,
+// and prints other rows: one per match and 5 s of the match, with what was
+// measured in it. --route-trace plays the same with seed 1 and random bots
+// only, by second.
+//
 // --timing <file> also writes how long each machine worked per tick, as CSV.
 // Those times change from one run to the next; the main CSV does not.
 //
@@ -40,6 +47,7 @@
 // each other; their keys then depend on what they see.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -390,6 +398,159 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
     }
 }
 
+// Step 18: the round trip of the first 20 s, then of the rest.
+struct Route {
+    int from_ms;
+    int to_ms;
+};
+constexpr Route kRoutes[] = {{50, 200}, {200, 50}};
+constexpr int kRouteChangeSeconds = 20;
+
+struct RouteMethod {
+    methods::Method method;
+    methods::Adapt adapt;
+};
+constexpr RouteMethod kRouteMethods[] = {{methods::Method::kPrediction, methods::Adapt::kOnce},
+                                         {methods::Method::kRollback, methods::Adapt::kOnce},
+                                         {methods::Method::kAdaptive, methods::Adapt::kOnce},
+                                         {methods::Method::kAdaptive, methods::Adapt::kFollow}};
+
+constexpr const char* kRouteHeader =
+    "rtt_from_ms,rtt_to_ms,change_s,loss_percent,seed,bots,method,adapt,window_start_s,"
+    "window_s,own_changes,own_mean_ms,own_p95_ms,opp_changes,opp_mean_ms,opp_p95_ms,own_jumps,"
+    "opp_jumps,missing_inputs,limit_waits,rollbacks,delay_blue,delay_red,round_trip_median_ms\n";
+
+// One match, cut in windows of window_ticks of the network's clock; one row
+// per window, with what was measured in it: a key's delays count in the
+// window where the screen showed it. The last window ends with the match,
+// and also holds what was measured while the network drained.
+void play_route(const cli::Options& options, bool aim, const Route& route, int window_ticks) {
+    methods::Session game(options.conditions[0], options.seed, options.settings);
+    bots::RandomInputs random_bots(kBotSeed);
+    bots::Aimer aimers(kBotSeed);
+    const methods::Settings& settings = options.settings;
+    const bool peers = methods::peer_to_peer(settings.method);
+
+    // Where each list and count stood at the start of the window.
+    struct Mark {
+        std::array<std::size_t, sim::kPlayerCount> own{};
+        std::array<std::size_t, sim::kPlayerCount> opponent{};
+        std::array<std::size_t, sim::kPlayerCount> trips{};
+        std::array<std::size_t, sim::kPlayerCount> rollbacks{};
+        int own_jumps = 0;
+        int opponent_jumps = 0;
+        int missing = 0;
+        int limit_waits = 0;
+    };
+    const auto mark = [&] {
+        Mark now;
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            const methods::PlayerMetrics& metrics = game.metrics(player);
+            const methods::ClientMetrics& client = game.client_metrics(player);
+            now.own[player] = metrics.own_delays.size();
+            now.opponent[player] = metrics.opponent_delays.size();
+            now.trips[player] = peers ? client.round_trips.size()
+                                      : game.server_metrics(player).round_trips.size();
+            now.rollbacks[player] = client.rollbacks.size();
+            now.own_jumps += metrics.own_jumps;
+            now.opponent_jumps += metrics.opponent_jumps;
+            now.missing += game.server_metrics(player).missing_inputs;
+            now.limit_waits += client.limit_waits;
+        }
+        return now;
+    };
+    const auto slice = [](const auto& values, std::size_t from, auto& to) {
+        to.insert(to.end(), values.begin() + static_cast<std::ptrdiff_t>(from), values.end());
+    };
+    const net::Conditions& c = options.conditions[0];
+    Mark start;
+    long long window_start = 0;
+    const auto write = [&](long long end) {
+        const Mark now = mark();
+        std::vector<int> own;
+        std::vector<int> opponent;
+        std::vector<int> trips;
+        std::size_t rollbacks = now.rollbacks[0] + now.rollbacks[1] - start.rollbacks[0] -
+                                start.rollbacks[1];
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            const methods::PlayerMetrics& metrics = game.metrics(player);
+            slice(metrics.own_delays, start.own[player], own);
+            slice(metrics.opponent_delays, start.opponent[player], opponent);
+            slice(peers ? game.client_metrics(player).round_trips
+                        : game.server_metrics(player).round_trips,
+                  start.trips[player], trips);
+        }
+        const double tick_ms = milliseconds(1.0);
+        const std::size_t own_count = own.size();
+        const std::size_t opponent_count = opponent.size();
+        const Summary own_delay = summarize(own, tick_ms);
+        const Summary opponent_delay = summarize(opponent, tick_ms);
+        const Summary trip = summarize(trips, tick_ms);
+        std::string delays = ",";
+        if (peers) {
+            delays = std::to_string(game.peer(0).input_delay()) + "," +
+                     std::to_string(game.peer(1).input_delay());
+        }
+        std::printf("%d,%d,%d,%d,%llu,%s,%s,%s,%g,%g,%zu,%.1f,%.1f,%zu,%.1f,%.1f,%d,%d,%d,%d,%zu,%s,"
+                    "%.1f\n",
+                    route.from_ms, route.to_ms, kRouteChangeSeconds, c.loss_percent,
+                    static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
+                    methods::name(settings.method),
+                    settings.method == methods::Method::kAdaptive ? methods::name(settings.adapt)
+                                                                  : "",
+                    static_cast<double>(window_start) / sim::kTicksPerSecond,
+                    static_cast<double>(end - window_start) / sim::kTicksPerSecond, own_count,
+                    own_delay.mean, own_delay.p95, opponent_count, opponent_delay.mean,
+                    opponent_delay.p95, now.own_jumps - start.own_jumps,
+                    now.opponent_jumps - start.opponent_jumps, now.missing - start.missing,
+                    now.limit_waits - start.limit_waits, rollbacks, delays.c_str(), trip.median);
+        start = now;
+        window_start = end;
+    };
+
+    sim::Inputs pressed{};
+    long long ticks = 0;
+    while (!sim::match_over(game.true_state())) {
+        pressed = aim ? aimers.next({&game.screen(0), &game.screen(1)}) : random_bots.next();
+        game.tick(pressed);
+        ++ticks;
+        if (ticks % window_ticks == 0 && !sim::match_over(game.true_state())) {
+            write(ticks);
+        }
+    }
+    for (int i = 0; i < kDrainTicks; ++i) {
+        game.tick(pressed);
+    }
+    write(ticks);
+}
+
+void play_routes(const cli::Options& options, bool trace) {
+    std::printf("%s", kRouteHeader);
+    for (const Route& route : kRoutes) {
+        for (const RouteMethod& method : kRouteMethods) {
+            for (const bool aiming : {false, true}) {
+                for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                    if (trace && (aiming || seed > 1)) {
+                        continue;
+                    }
+                    cli::Options cell = options;
+                    cell.settings.method = method.method;
+                    cell.settings.adapt = method.adapt;
+                    for (net::Conditions& c : cell.conditions) {
+                        c = net::kTargetConditions;
+                        c.latency = std::chrono::microseconds(route.from_ms * 500);
+                        c.change_at = std::chrono::seconds(kRouteChangeSeconds);
+                        c.changed_latency = std::chrono::microseconds(route.to_ms * 500);
+                    }
+                    cell.seed = seed;
+                    play_route(cell, aiming, route,
+                               (trace ? 1 : 5) * static_cast<int>(sim::kTicksPerSecond));
+                }
+            }
+        }
+    }
+}
+
 constexpr const char* kBandwidthHeader =
     "rtt_ms,jitter_ms,loss_percent,seed,bots,method,delay_ticks,player,match_ticks,"
     "up_packets,up_bytes,up_largest_bytes,up_packets_per_s,up_bytes_per_s,up_wire_bytes_per_s,"
@@ -448,6 +609,8 @@ int main(int argc, char** argv) {
     bool adaptive = false;
     bool bandwidth = false;
     bool histories = false;
+    bool routes = false;
+    bool route_trace = false;
     bool aim = false;
     const char* timing_path = nullptr;
     bool ok = true;
@@ -465,6 +628,10 @@ int main(int argc, char** argv) {
             bandwidth = true;
         } else if (flag == "--histories") {
             histories = true;
+        } else if (flag == "--routes") {
+            routes = true;
+        } else if (flag == "--route-trace") {
+            route_trace = true;
         } else if (flag == "--aim") {
             aim = true;
         } else if (flag == "--timing") {
@@ -481,12 +648,14 @@ int main(int argc, char** argv) {
     }
     const auto options = cli::parse_options(arguments);
     if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) +
-                (bandwidth ? 1 : 0) + (histories ? 1 : 0) > 1 ||
-        (bandwidth && timing_path != nullptr) ||
+                (bandwidth ? 1 : 0) + (histories ? 1 : 0) + (routes ? 1 : 0) +
+                (route_trace ? 1 : 0) > 1 ||
+        ((bandwidth || routes || route_trace) && timing_path != nullptr) ||
         !cli::same_network(*options)) {
         std::fprintf(stderr,
                      "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive | --bandwidth |\n"
-                     "       --histories] [--aim] [--timing <file>] [options]\n"
+                     "       --histories | --routes | --route-trace] [--aim] [--timing <file>]\n"
+                     "       [options]\n"
                      "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
                      "            random and aiming bots (--aim and --seed are then ignored)\n"
@@ -500,6 +669,10 @@ int main(int argc, char** argv) {
                      "            bots: what each player sent and received (not with --timing)\n"
                      "  --histories  the four methods with key histories of 1, 2, 4 and 8 ticks,\n"
                      "            150 ms, 0, 5 and 10%% loss, then 5%% in bursts of 2, 4 and 8\n"
+                     "  --routes  prediction, rollback and adaptive once and follow, the round\n"
+                     "            trip going from 50 to 200 ms at 20 s and back, seeds 1 to 8,\n"
+                     "            both kinds of bots, by 5 s of match (not with --timing)\n"
+                     "  --route-trace  the same, seed 1 and random bots, by second\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
@@ -512,6 +685,10 @@ int main(int argc, char** argv) {
         timing_file << kTimingHeader;
     }
 
+    if (routes || route_trace) {
+        play_routes(*options, route_trace);
+        return 0;
+    }
     if (bandwidth) {
         std::printf("%s", kBandwidthHeader);
         constexpr methods::Method kMethods[] = {methods::Method::kNaive,
