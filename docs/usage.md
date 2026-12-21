@@ -1,0 +1,159 @@
+# Usage
+
+How to play, build, and remake every measure. Commands run from the
+repository root. The [README](../README.md) presents the project.
+
+## Rules
+
+Two players in a closed arena, 60 ticks per second, 60-second matches. Move in
+8 directions, fire in the last direction moved. Bullets are slow enough to be
+dodged. A hit scores a point and puts both players back at their start.
+
+Since step 9, `--weapon hitscan` replaces bullets with an instant shot along a
+free aim (Blue aims with the mouse), and `--arena walls|peek|crossing` adds
+walls. In `peek` and `crossing` one player moves and the other holds, and they
+swap roles every round. With instant shots, each round starts with both
+players frozen for a third of a second, then free to move but not to fire for
+another third.
+
+| | Move | Fire |
+|---|---|---|
+| Blue | W A S D (Z Q S D on AZERTY) | Space |
+| Red | Arrows | Enter |
+
+## Build and run
+
+Requires CMake 3.25+ and Visual Studio 2022. raylib and doctest are downloaded
+at configure time, pinned by checksum.
+
+```
+cmake --preset msvc
+cmake --build --preset msvc-release
+ctest --preset msvc-release
+build/msvc/src/app/Release/latency_app.exe
+```
+
+The window shows both players' screens side by side, and for each player the
+delay between a key and the screen. Hollow circles mark where the players really
+are: on the server, or with rollback, in the game played with every key so far.
+Network conditions and the method (`naive`, `prediction`, `rollback` or `adaptive`) are
+options, the defaults being the target conditions and prediction (`--help` lists
+them all):
+
+```
+build/msvc/src/app/Release/latency_app.exe --rtt 300 --jitter 20 --loss 10 --seed 7
+build/msvc/src/app/Release/latency_app.exe --method naive --buffer 3
+build/msvc/src/app/Release/latency_app.exe --method rollback --delay 1
+```
+
+Compare two methods on one screen: Blue's screen with the `--left` method
+(naive by default) on the left, with `--method` on the right, same keys and same
+network seed. Blue plays with the keyboard, Red is a bot. `--frames <dir>` plays
+10 seconds with bots and saves one image per tick, for a video:
+
+```
+build/msvc/src/app/Release/latency_app.exe --compare
+build/msvc/src/app/Release/latency_app.exe --compare --left prediction --frames frames --method rollback
+```
+
+With `--aim`, both players are the aiming bots of `latency_delay_tool --aim`,
+and each game has its own: each screen plays the match `latency_delay_tool
+--aim` measures with the same options, and the keys differ from one method to
+the other, as a human's would. The step 8 video
+([step8-methods.mp4](media/step8-methods.mp4)) is two such runs:
+
+```
+build/msvc/src/app/Release/latency_app.exe --compare --aim --left naive --frames top --ticks 1800 --method prediction
+build/msvc/src/app/Release/latency_app.exe --compare --aim --left rollback --frames bottom --ticks 1800 --method adaptive
+```
+
+Watch a duel of the hit registration measures: with `--duel`, both players are
+the duelist bots of `latency_hit_tool`, with instant shots, so the window plays
+the same match as `latency_hit_tool` with the same options. Each screen is
+labelled with its player's round trip and the hit rule. `--from` and `--ticks`
+choose which ticks `--frames` saves; images are named by tick, as
+`latency_hit_tool --hits` numbers its events. The window's own options come
+before the network options:
+
+```
+build/msvc/src/app/Release/latency_app.exe --duel --arena crossing --rtt 30,200 --hit-rule rewind --rewind-limit 1000
+build/msvc/src/app/Release/latency_app.exe --duel --frames frames --from 140 --ticks 20 --arena crossing --rtt 30,200 --hit-rule rewind --rewind-limit 1000
+```
+
+Record a match, play the same keys again, then check the recording tick by tick.
+A recording holds the keys pressed and the states of the same game without a
+network; replaying sends the same keys at the same times through the network:
+
+```
+build/msvc/src/app/Release/latency_app.exe --record match.ltrp
+build/msvc/src/app/Release/latency_app.exe --replay match.ltrp
+build/msvc/src/tools/Release/latency_replay_tool.exe verify match.ltrp
+```
+
+Measure what each player sees in a bot match, as CSV: the delay between a key
+and their own screen and the opponent's, jumps, corrections, rollbacks, and where
+bullets are when they hit and when they appear. At the given options, or (with
+`--sweep`) at every round trip from 0 to 300 ms; `--aim` uses bots that walk
+towards the opponent they see and fire:
+
+```
+build/msvc/src/tools/Release/latency_delay_tool.exe --sweep
+build/msvc/src/tools/Release/latency_delay_tool.exe --aim --method prediction --bullets all
+```
+
+Remake every measure and chart of steps 7 and 10 (builds in Release first, about a minute;
+needs Python with matplotlib). `latency_bench` alone prints the cost of a
+rollback by depth:
+
+```
+python scripts/measure.py
+build/msvc/src/tools/Release/latency_bench.exe
+```
+
+Measure who is right about a hit, as CSV, one line per player: the shots their
+screen showed on target and the real game refused, and the hits they took
+behind a wall on their own screen. Always with the instant shot; each player
+can have their own round trip. `--grid` plays the 1,296 duels of step 9 (about
+30 s in Release), and the script prints the step 9 table from them. With
+`--hit-rule rewind --rewind-limit <ms>`, prediction's server tests each shot
+against what the shooter saw; `--sweep` plays the 960 duels of step 10. With
+`--hit-rule claim`, the shooter's screen says hit or miss and the server checks
+a hit against its past (`--claim-tolerance <px>`); a player who just died
+still scores a hit claimed within `--trade-window <ms>` of their death. With
+`--hit-rule threshold`, a player is compensated as under `rewind` while the
+round trip the server measures is at most `--rewind-threshold <ms>`. With
+`--hit-rule per_shot`, a shot is rewound unless its target was already behind
+cover on their own screen, as the server can rebuild it. `--rules` plays every
+method and rule side by side (960 duels) and `--trades` plays `claim` by trade
+window (240 duels); the script prints the step 11 tables from them. `--hits`
+lists one match's shots and hits taken, one line each, to find a disputed shot:
+
+```
+build/msvc/src/tools/Release/latency_hit_tool.exe --method prediction --arena crossing --rtt 30,200
+build/msvc/src/tools/Release/latency_hit_tool.exe --grid > docs/data/step9-hits.csv
+python scripts/hit_table.py
+build/msvc/src/tools/Release/latency_hit_tool.exe --rules > docs/data/step11-rules.csv
+build/msvc/src/tools/Release/latency_hit_tool.exe --trades > docs/data/step11-trades.csv
+python scripts/rule_table.py --pair 30,200
+```
+
+Play rollback over real UDP, one process per player. On one machine, player N
+listens on 127.0.0.1:700N; `--local` and `--remote` give other addresses. The
+network options are added on top of the real network (the target conditions by
+default). In a window, with the keyboard or a bot:
+
+```
+build/msvc/src/app/Release/latency_app.exe --udp --player 0
+build/msvc/src/app/Release/latency_app.exe --udp --player 1 --bot
+```
+
+Without a window, with bots: each player writes the hash of every confirmed
+tick, then `--compare` gives the first tick where they differ. The script plays
+six such matches and gathers what each player measured:
+
+```
+build/msvc/src/tools/Release/latency_peer.exe --player 0 --hashes a.csv
+build/msvc/src/tools/Release/latency_peer.exe --player 1 --hashes b.csv
+build/msvc/src/tools/Release/latency_peer.exe --compare a.csv b.csv
+powershell -ExecutionPolicy Bypass -File scripts/udp_proof.ps1
+```

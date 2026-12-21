@@ -2400,3 +2400,29 @@ ffmpeg -i <top>/frame_00420.png -i <bottom>/frame_00420.png -filter_complex "[0]
 The status line under each pair prints `delay 2`: that is the `--delay`
 setting, rollback's input delay and adaptive's before its first change, not
 adaptive's delay during the match.
+
+## 2026-12-21: step 8, task 3: the one-page README
+
+The README now presents the project in one page: the question and the four
+methods, the still of the step 8 video, the table of task 1 and the delay
+chart, hit registration cut to its main table and finding, the limits, what
+to do next, and how to build. It went from 276 lines to 123.
+
+What it held moved, unchanged apart from the paths of links:
+
+- `docs/steps.md`: "Done when", the table of every step with its proof
+  (the old "Status", now "Steps"), and the full hit registration section;
+- `docs/usage.md`: the rules and keys, and every command (the old "Build").
+
+**Checked.** Every line of the old README is in one of the three files,
+except the introduction, rewritten for four methods, and the "Status"
+heading. Every relative link and anchor in the three files leads somewhere
+(a script reads each target and the headings of the Markdown it points to).
+Nothing else in the repository linked to the README. The README's new
+command `latency_app --compare --aim --method rollback` was started and ran
+for 8 s without an error; its window was not looked at.
+
+The limits and the next steps are Claude's draft, for the user to reword:
+one machine, bots instead of people, a tiny game, a simulated network; then
+playing by hand, two machines on different networks, a heavier state for
+rollback, and whether adaptive loses keys when it lowers its delay (task 2).
