@@ -65,6 +65,15 @@ lowers it one tick at a time, changing only when two looks in a row agree
 build/msvc/src/app/Release/latency_app.exe --method adaptive --adapt follow --rtt 50 --rtt-change 200@20
 ```
 
+The server of naive and prediction keeps the pace set by each player's first
+keys; `--pace follow` lets it follow: when a player's keys are all late, it
+waits a tick instead of replacing them, and when they stay well ahead, it
+skips a key that repeats the one before (step 20):
+
+```
+build/msvc/src/app/Release/latency_app.exe --method prediction --pace follow --rtt 50 --rtt-change 200@20
+```
+
 Compare two methods on one screen: Blue's screen with the `--left` method
 (naive by default) on the left, with `--method` on the right, same keys and same
 network seed. Blue plays with the keyboard, Red is a bot. `--frames <dir>` plays

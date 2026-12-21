@@ -148,6 +148,16 @@ TEST_CASE("rollback options are read") {
     CHECK(defaults->settings.time_sync);
 }
 
+TEST_CASE("the server's pace is read") {
+    const std::vector<const char*> arguments{"--pace", "follow"};
+    const auto options = cli::parse_options(arguments);
+    REQUIRE(options.has_value());
+    CHECK(options->settings.pace == methods::Pace::kFollow);
+    CHECK(cli::parse_options({})->settings.pace == methods::Pace::kOnce);
+    const std::vector<const char*> once{"--pace", "once"};
+    CHECK(cli::parse_options(once)->settings.pace == methods::Pace::kOnce);
+}
+
 TEST_CASE("wrong options are refused") {
     const std::vector<std::vector<const char*>> wrong{
         {"--rtt"},          {"--rtt", "abc"},  {"--rtt", "-1"}, {"--rtt", "10ms"},
@@ -155,7 +165,7 @@ TEST_CASE("wrong options are refused") {
         {"--buffer", "61"}, {"--interp", "61"}, {"--method", "lockstep"}, {"--bullets", "none"},
         {"--delay", "11"},  {"--limit", "0"},  {"--limit", "31"}, {"--late", "601"}, {"--sync", "yes"},
         {"--rtt", "30,"},   {"--rtt", ",30"},  {"--rtt", "30,200,50"}, {"--loss", "5,101"},
-        {"--rtt", "30;200"}, {"--burst", "0"}, {"--burst", "101"}, {"--spike-every", "60001"}, {"--spike-length", "10001"}, {"--weapon", "laser"}, {"--arena", "maze"}, {"--arena", ""},
+        {"--rtt", "30;200"}, {"--burst", "0"}, {"--burst", "101"}, {"--spike-every", "60001"}, {"--spike-length", "10001"}, {"--weapon", "laser"}, {"--arena", "maze"}, {"--arena", ""}, {"--pace", "always"}, {"--pace", ""},
     };
     for (const auto& arguments : wrong) {
         CAPTURE(arguments[0]);

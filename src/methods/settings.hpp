@@ -45,6 +45,17 @@ enum class Adapt : std::uint8_t {
     return adapt == Adapt::kFollow ? "follow" : "once";
 }
 
+// Naive and prediction: whether the server keeps the pace set by each
+// player's first keys, or follows when their keys arrive later or sooner.
+enum class Pace : std::uint8_t {
+    kOnce,    // Set by the first keys received, for the whole match.
+    kFollow,  // A queue whose keys are late waits; one well ahead skips a key.
+};
+
+[[nodiscard]] constexpr const char* name(Pace pace) {
+    return pace == Pace::kFollow ? "follow" : "once";
+}
+
 // How the server judges an instant shot. Naive and rollback ignore it.
 enum class HitRule : std::uint8_t {
     kPresent,  // Against the opponent where the server has them now.
@@ -162,6 +173,9 @@ struct Settings {
     // all match long (see RollbackPeer::follow_delay). docs/journal.md,
     // step 18.
     Adapt adapt = Adapt::kOnce;
+    // Naive and prediction: whether the server follows a round trip that
+    // changes during the match (see Server). docs/journal.md, step 20.
+    Pace pace = Pace::kOnce;
 };
 
 inline constexpr int kMaxRollbackLimit = 30;

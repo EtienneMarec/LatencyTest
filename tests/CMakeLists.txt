@@ -9,6 +9,7 @@ add_executable(latency_tests
     messages_test.cpp
     naive_test.cpp
     options_test.cpp
+    pace_test.cpp
     peer_link_test.cpp
     network_test.cpp
     prediction_test.cpp

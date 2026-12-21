@@ -5,12 +5,13 @@
 namespace methods {
 
 Server::Server(int buffer_ticks, sim::Rules rules, HitRule hit_rule, int rewind_limit_ticks,
-               ClaimRule claim, int rewind_threshold_ticks)
+               ClaimRule claim, int rewind_threshold_ticks, Pace pace)
     : buffer_ticks_(buffer_ticks),
       hit_rule_(hit_rule),
       rewind_limit_ticks_(rewind_limit_ticks),
       claim_(claim),
       rewind_threshold_ticks_(rewind_threshold_ticks),
+      pace_(pace),
       state_(sim::initial_state(rules)) {
     history_[0] = state_;
 }
@@ -22,6 +23,9 @@ void Server::receive(int player, const protocol::InputMessage& message) {
         // The first input received sets the pace for the whole match: the
         // newest input it holds will be played buffer_ticks from now.
         queue.next = newest - buffer_ticks_;
+    }
+    if (pace_ == Pace::kFollow) {
+        queue.lead = std::min(queue.lead, newest - *queue.next);
     }
     // The round trip. Each state is measured once, from the first keys that
     // say it arrived: a copy or a late packet would measure it again, later,
@@ -48,6 +52,33 @@ sim::PlayerInput Server::take(int player) {
     if (!queue.next) {
         return {};  // Nothing received yet: the player stands still.
     }
+    if (pace_ == Pace::kFollow) {
+        look_at_pace(queue);
+        if (*queue.next >= 1) {
+            auto found = queue.waiting.find(*queue.next);
+            if (found == queue.waiting.end() && queue.waiting.empty() &&
+                queue.hold_run < kMaxHoldRun) {
+                // Nothing of this key or after it: the stream is late. Wait
+                // a tick; the client sees its last key played again.
+                ++queue.hold_run;
+                ++queue.metrics.pace_holds;
+                queue.played_claim = {};
+                return inputs_[player];
+            }
+            if (found != queue.waiting.end()) {
+                queue.hold_run = 0;  // Kept at its most while the keys stay late.
+            }
+            if (queue.skip_wanted && found != queue.waiting.end() &&
+                found->second.input == queue.taken_input && !found->second.claim.hit &&
+                queue.waiting.contains(*queue.next + 1)) {
+                // A repeat of the keys before it: skipping it loses nothing.
+                queue.waiting.erase(found);
+                ++*queue.next;
+                ++queue.metrics.pace_skips;
+                queue.skip_wanted = false;
+            }
+        }
+    }
     const std::int64_t tick = (*queue.next)++;
     if (tick < 1) {
         return {};  // Waiting for the buffer to fill.
@@ -65,9 +96,26 @@ sim::PlayerInput Server::take(int player) {
     }
     const Waiting taken = found->second;
     queue.waiting.erase(found);
+    queue.taken_input = taken.input;
     queue.played_view = taken.view_tick;
     queue.played_claim = taken.claim;
     return taken.input;
+}
+
+void Server::look_at_pace(Queue& queue) const {
+    if (++queue.ticks_since_look < kPaceCheckTicks) {
+        return;
+    }
+    queue.ticks_since_look = 0;
+    if (!queue.skip_wanted && queue.lead != kNoLead && queue.lead > buffer_ticks_) {
+        if (++queue.ahead_looks >= 2) {
+            queue.skip_wanted = true;
+            queue.ahead_looks = 0;
+        }
+    } else {
+        queue.ahead_looks = 0;
+    }
+    queue.lead = kNoLead;
 }
 
 std::optional<int> Server::round_trip(int player) const {

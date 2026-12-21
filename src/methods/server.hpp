@@ -34,6 +34,11 @@ struct ServerMetrics {
     // Under per_shot: shots that rewind would have given, and the present
     // refused, because the target was hidden on their own screen.
     int shots_cover_refused = 0;
+    // Under Pace::kFollow: ticks this player's queue waited for keys that
+    // were all late (played with the previous keys, and every later key one
+    // tick later), and keys skipped to bring a queue that ran ahead back.
+    int pace_holds = 0;
+    int pace_skips = 0;
 };
 
 // Why the server refused a claimed hit.
@@ -61,11 +66,27 @@ enum ClaimRefusal : int {
 // the threshold, and in the present otherwise. Under HitRule::kPerShot a shot
 // is judged as under rewind unless its target was already behind cover on
 // their own screen, as the server can rebuild it; then in the present.
+//
+// Under Pace::kOnce the first keys set the pace for the whole match: when a
+// player's round trip grows, every key arrives after its turn. Under
+// Pace::kFollow the pace follows, one tick at a time:
+// - later, at once: when a key has not arrived and no later one has either,
+//   the whole stream is late, so the queue waits a tick (the previous keys
+//   are played again, and the key is played at the next tick) instead of
+//   replacing it. A key that is missing while later ones have arrived was
+//   lost, and is replaced as before. At most kMaxHoldRun ticks in a row,
+//   so that a stall does not leave the queue far behind.
+// - sooner, slowly: when every key received in kPaceCheckTicks has arrived
+//   more than buffer_ticks before its turn, two checks in a row, the queue
+//   skips one key: the first that repeats the previous one with no claim
+//   and whose next key is there, so that no press, release or claimed hit
+//   is lost and the skip makes no key missing.
 class Server {
 public:
     explicit Server(int buffer_ticks, sim::Rules rules = {},
                     HitRule hit_rule = HitRule::kPresent, int rewind_limit_ticks = 0,
-                    ClaimRule claim = {}, int rewind_threshold_ticks = 0);
+                    ClaimRule claim = {}, int rewind_threshold_ticks = 0,
+                    Pace pace = Pace::kOnce);
 
     void receive(int player, const protocol::InputMessage& message);
 
@@ -103,11 +124,18 @@ public:
     // Round trip measures the median is taken over: about a quarter of a
     // second at one per tick.
     static constexpr int kRoundTripSamples = 16;
+    // Under Pace::kFollow: ticks between two looks at how early keys arrive,
+    // and the most ticks in a row a queue waits for late keys.
+    static constexpr int kPaceCheckTicks = 30;
+    static constexpr int kMaxHoldRun = 8;
 
 private:
     // Inputs further ahead than this are refused, so that a wrong packet cannot
     // fill the memory.
     static constexpr std::int64_t kMaxAhead = 256;
+
+    // Under Pace::kFollow: no key received since the last look.
+    static constexpr std::int64_t kNoLead = INT64_MAX;
 
     struct Waiting {
         sim::PlayerInput input;
@@ -132,10 +160,22 @@ private:
         std::array<int, kRoundTripSamples> samples{};
         int sample_count = 0;
         ServerMetrics metrics;
+        // Under Pace::kFollow. The last input taken from the queue (not a
+        // copy); the fewest ticks before its turn a newest key arrived since
+        // the last look (kNoLead: none); looks in a row that found every key
+        // well ahead; whether a key is to be skipped; waits in a row.
+        sim::PlayerInput taken_input;
+        std::int64_t lead = kNoLead;
+        int ticks_since_look = 0;
+        int ahead_looks = 0;
+        bool skip_wanted = false;
+        int hold_run = 0;
     };
 
     // The input to play now, and moves to the next one.
     sim::PlayerInput take(int player);
+    // Under Pace::kFollow: every kPaceCheckTicks, whether to skip a key.
+    void look_at_pace(Queue& queue) const;
     // The state of this tick, if kept.
     [[nodiscard]] const sim::State* kept(std::uint32_t tick) const;
     // Under rewind: where each shot looks for its target, and which shots
@@ -163,6 +203,7 @@ private:
     int rewind_limit_ticks_;
     ClaimRule claim_;
     int rewind_threshold_ticks_;
+    Pace pace_;
     std::array<bool, sim::kPlayerCount> traded_{};
     // Under per_shot, in this tick: shots sent back to the present that a
     // rewind would have made hit, and the present does not.

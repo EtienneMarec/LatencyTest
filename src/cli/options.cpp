@@ -95,6 +95,9 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
         } else if (name == "--adapt") {
             ok = text == "once" || text == "follow";
             options.settings.adapt = text == "follow" ? methods::Adapt::kFollow : methods::Adapt::kOnce;
+        } else if (name == "--pace") {
+            ok = text == "once" || text == "follow";
+            options.settings.pace = text == "follow" ? methods::Pace::kFollow : methods::Pace::kOnce;
         } else if (name == "--history") {
             ok = parse(text, protocol::kInputHistory, options.settings.input_history_ticks) &&
                  options.settings.input_history_ticks >= 1;

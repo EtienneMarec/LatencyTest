@@ -3324,3 +3324,86 @@ quarter fewer (250 ms, 3,072 bodies, delay 2 and limit 8: 3.77% against
 **Checked:** four builds without a warning, ctest 4/4; `measure.py`: every
 older CSV has the same content, and step19-budget.csv the same as the first
 run.
+
+## 2026-12-21: step 20, task 20.1: the server follows the round trip
+
+Step 18 showed prediction stopping when the round trip grows during a
+match, because of our server: the first keys set, once, which client tick
+it plays at each of its ticks. A setting `--pace once|follow` (`Pace` in
+`methods/settings.hpp`, once by default, today's server) lets it follow.
+With `follow`, for each player (`Server::take`, `Server::look_at_pace`):
+
+- **Later, at once.** When a key has not arrived and no later key has
+  either, the whole stream is late: the queue waits a tick (the previous
+  keys are played again, and the key at the next tick) instead of replacing
+  it. The plan said "one key replaced instead of all of them"; waiting
+  replaces none. A key missing while later ones have arrived was lost, and
+  is replaced as before. At most 8 waits in a row (`kMaxHoldRun`), so that a
+  stall does not leave the queue far behind.
+- **Sooner, slowly.** Every 30 ticks (`kPaceCheckTicks`) the server looks at
+  the fewest ticks before its turn any newest key arrived. If it was more
+  than the buffer (2) twice in a row, the queue skips one key: the first
+  that repeats the one before, with no claim, and whose next key is there,
+  so no press, release or claimed hit is lost and no key goes missing.
+
+The client needs nothing: it already plays again the keys the server has
+not played, and every state says which it played
+(`PredictionClient::reconcile`). When the server waits, the client predicts
+one tick further.
+
+**Tests** (`tests/pace_test.cpp`, 7 tests, and the option in
+`tests/options_test.cpp`):
+- the server alone, keys fed by hand: keys that arrive 5 ticks later from
+  key 100 on: `once` misses all 201 after it, `follow` waits 3 times (5
+  minus the buffer's 2) and plays every key; keys that arrive 6 ticks
+  sooner: 6 skips, each a repeated key, at least a look apart, back to 2
+  ticks after sending (`once` stays at 8); a key with a claim is never
+  skipped; a key lost while the next one came is replaced, not waited for;
+  a 30-tick stall waits 8 ticks, then replaces;
+- sessions, prediction on a perfect network: from 50 to 200 ms at 20 s,
+  `once` misses more than 2,000 keys per player, `follow` none, with 2 or 3
+  waits, and both screens end on the server's state, the same twice; from
+  200 to 50 ms, 4 or 5 skips, no key missing.
+
+**On step 18's route changes** (`latency_delay_tool --routes --pace
+follow`, prediction rows, 16 matches; step18-routes.csv unchanged, `once`
+being the default):
+
+| route | period | opponent's delay, once | follow | keys missing a 5 s, once | follow |
+|---|---|---:|---:|---:|---:|
+| 50 to 200 ms | before 20 s | 145 ms | 150 ms | 0.9 | 0 |
+| | 25 s to the end | up to 5,293 ms, or none seen | 251 to 260 ms | 600 | 0 |
+| 200 to 50 ms | before 20 s | 297 ms | 302 ms | 0.6 | 0 |
+| | 25 s to the end | 297 ms | 238 ms | 0 | 0 |
+
+Prediction plays again after the route grows: no key is missing. Two
+things are left for task 20.2, the client: from 50 to 200 ms the opponent
+jumps 6 to 8 times in 5 s (none before), since the client still shows the
+opponent at the tick it chose at the start, which states now reach too
+late; and from 200 to 50 ms, the server gives back about 4 ticks (297 to
+238 ms), while the states then wait in the client's own buffer (a match
+started at 50 ms shows the opponent at 145 ms).
+
+**What it costs when nothing changes** (one match per seed, 1 to 8, random
+bots, waits and skips for both players together, 16 player-matches):
+
+| loss | waits | skips |
+|---|---:|---:|
+| 0% | 2 | 0 |
+| 5% | 14 to 15 | 1 to 5 |
+| 10% | 34 to 50 | 14 to 38 |
+
+(at 50, 150 and 200 ms alike.) Each wait plays a player's keys a tick
+later from then on, until a skip; the opponent's delay grows 3 to 7 ms on
+average, and no key is replaced where `once` replaced 0.2 to 1.2 every 5 s.
+
+**The look, every 15, 30 or 60 ticks.** From 200 to 50 ms, the opponent's
+delay from 25 s on: 226, 238 and 240 ms; a shorter look also sees fewer
+keys, so its smallest lead is larger and it skips further. At 10% loss, 15
+ticks waits and skips back and forth: 86 waits and 79 skips against 34 and
+14. Each wait is a tick the server plays the previous keys again, which the
+client then corrects: 30 ticks kept.
+
+**Checked:** four builds without a warning, ctest 4/4 (221 tests);
+`measure.py`: every CSV in docs/data has the same content as before (the
+timing files aside, restored).
