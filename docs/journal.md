@@ -2346,3 +2346,57 @@ gives 6c85f3041f4b1fb2, not 5a2618c4656203ec: the working file has LF line
 endings, and the reference was taken on the CRLF file that the tool writes.
 With CRLF restored it gives 5a2618c4656203ec again, and git sees no change.
 Compare the CSVs with the same line endings as the reference.
+
+## 2026-12-21: step 8, task 2: the video of the four methods
+
+[docs/media/step8-methods.mp4](media/step8-methods.mp4), 30 s, and a still
+of tick 420, [step8-methods.png](media/step8-methods.png): Blue's screen
+under naive and prediction on top, rollback and adaptive below, at the
+target conditions (150 ms, 5% loss), bullets, network seed 1, with the
+aiming bots of `latency_delay_tool --aim`. Hollow circles are the real
+game: under naive Blue trails its own (5 ticks behind), under prediction it
+leads it (6 ticks ahead), under rollback it is 2 ticks behind (the input
+delay), under adaptive on it (delay 0 after the first second). The counters
+under each screen are Blue's: under adaptive the opponent jumps more often
+than under rollback (276 against 123 by the end), in smaller jumps (task 1).
+
+**Tried and dropped: random bots.** The first video used the random bots of
+`--frames`, as the step 4 and 5 videos did. They stay against the walls: 0-0
+after 20 s, no bullet on screen. Not a showcase.
+
+**Tried and dropped: one set of keys for all four.** A first `--aim` had the
+aiming bots look at the game without network (the one `--record` keeps), so
+that every method got the same keys. Naive, prediction and rollback then play
+the same match (26-11 at tick 1800). Adaptive leaves it before tick 300
+(3-3 against 4-3) and never comes back: its bots steer by a game that is no
+longer the one on its screens, both walk into the walls and fire away from
+each other, and the round never ends. With adaptive's delay held at 3
+(`--guess-budget 2`) it plays the same match as the others (26-11), so the
+drop of its delay from 2 to 0 at 1 s is what changes the game; that keys
+are lost at that moment is a guess, not checked.
+
+**Kept: each game has its own bots.** With `--aim`, each game gets its own
+pair of aiming bots, with `latency_delay_tool`'s seed, looking at that
+game's screens: each game is the match `latency_delay_tool --aim` plays with
+the same options, and the keys differ from one method to the other, as a
+human's would. Each screen shows the keys of its own game. **Checked**: the
+whole match in the window (3,700 ticks) ends 22-30 under naive, 36-29 under
+prediction, 36-32 under rollback and 35-36 under adaptive: 52, 65, 68 and
+71 hits, the `server_hits` of seed 1 with aiming bots at 150 ms and 5% in
+`step7-grid.csv` and, for adaptive, `step16-network.csv` (budget 6, which
+plays the default budget 5's matches, task 1). The image of
+`latency_app --smoke` is unchanged (284814dbd879f37f before and after); all
+four builds without a warning, all tests pass.
+
+Made with:
+
+```
+latency_app --compare --aim --left naive --frames <top> --ticks 1800 --method prediction
+latency_app --compare --aim --left rollback --frames <bottom> --ticks 1800 --method adaptive
+ffmpeg -framerate 60 -i <top>/frame_%05d.png -framerate 60 -i <bottom>/frame_%05d.png -filter_complex "[0][1]vstack" -c:v libx264 -crf 28 -pix_fmt yuv420p step8-methods.mp4
+ffmpeg -i <top>/frame_00420.png -i <bottom>/frame_00420.png -filter_complex "[0][1]vstack" step8-methods.png
+```
+
+The status line under each pair prints `delay 2`: that is the `--delay`
+setting, rollback's input delay and adaptive's before its first change, not
+adaptive's delay during the match.

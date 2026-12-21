@@ -33,6 +33,9 @@ Target conditions: 150 ms round trip, 5% packet loss.
 - Build: `cmake --build --preset msvc-debug` (or `msvc-release`, `clang-cl-debug`, `clang-cl-release`)
 - Test: `ctest --preset msvc-debug` (same names); all four must pass
 - Window check: `latency_app --smoke out.png` plays 240 bot ticks, saves the last frame, exits
+- Aiming bots in the window: `latency_app --aim [--compare] [--frames <dir> --ticks <n>] [options]`;
+  each game has its own bots and is latency_delay_tool --aim's match. The step 8 video's
+  commands are in the journal (step 8, task 2)
 - Duel in the window: `latency_app --duel [--frames <dir> --from <tick> --ticks <n>] [options]`
   plays latency_hit_tool's match; images are named by tick, as `--hits` numbers events. The
   window's options come before the network options. The step 12 video's commands are in the

@@ -41,6 +41,14 @@ no timing (the timing run covers the step 7 methods only): the cell says so.
 
 ## Task 2: the video
 
+**Refinements** (see the journal, step 8, task 2): random bots stay against
+the walls (0-0 after 20 s), so the video uses aiming bots, a new
+`latency_app --aim` approved by the user. Shared keys taken from the game
+without network made adaptive leave the match, so, with the user's approval,
+each game has its own bots looking at its own screens: the keys differ by
+method, and each game is `latency_delay_tool --aim`'s match (final scores
+checked against `server_hits`). The still is tick 420.
+
 Two runs of `latency_app --compare --frames <dir> --ticks 1800` at the target
 conditions, bullets, random bots, the same seed: `--left naive --method
 prediction`, then `--left rollback --method adaptive`. Random bots press the

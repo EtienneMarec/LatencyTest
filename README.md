@@ -173,6 +173,17 @@ build/msvc/src/app/Release/latency_app.exe --compare
 build/msvc/src/app/Release/latency_app.exe --compare --left prediction --frames frames --method rollback
 ```
 
+With `--aim`, both players are the aiming bots of `latency_delay_tool --aim`,
+and each game has its own: each screen plays the match `latency_delay_tool
+--aim` measures with the same options, and the keys differ from one method to
+the other, as a human's would. The step 8 video
+([step8-methods.mp4](docs/media/step8-methods.mp4)) is two such runs:
+
+```
+build/msvc/src/app/Release/latency_app.exe --compare --aim --left naive --frames top --ticks 1800 --method prediction
+build/msvc/src/app/Release/latency_app.exe --compare --aim --left rollback --frames bottom --ticks 1800 --method adaptive
+```
+
 Watch a duel of the hit registration measures: with `--duel`, both players are
 the duelist bots of `latency_hit_tool`, with instant shots, so the window plays
 the same match as `latency_hit_tool` with the same options. Each screen is
