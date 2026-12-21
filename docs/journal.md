@@ -2956,3 +2956,56 @@ Following the route there would take a server that re-paces its queue and
 a client that moves the tick it shows, or a client that sends its keys
 earlier or later (what some games call time dilation). Neither is in the
 plan; whether step 18 adds it is left to the user.
+
+## 2026-12-21: step 18, task 18.2: adaptive follows the round trip
+
+A setting, `--adapt once|follow` (`methods::Adapt`, once by default, so the
+step 16 data stays as it was). It only changes adaptive with slow bullets:
+with instant shots the delay is already chosen again at every round start.
+
+With `follow` (`RollbackPeer::follow_delay`), the peer looks again every
+second of frames (keys taken). The first look, after one second, acts at
+once, as `once` does. After it, the delay changes only when two looks in a
+row want the same one, so that jitter does not make it flap. Raising
+happens at once, as before (the repeated keys lose nothing); lowering goes
+one tick at a time where the keys repeat (task 2 of the open questions). A
+new wanted delay replaces a lowering under way; a look that wants the delay
+of now stops it.
+
+**Tests** (`tests/adaptive_test.cpp`), a perfect network whose round trip
+goes from 50 to 200 ms at 20 s, and one from 200 to 50 ms, budget 2 (delay
+0 at 50 ms, 4 at 200 ms), random bots:
+- With `once`, the delay of the first second stays to the end.
+- With `follow`, both peers end at the delay of the new round trip, the
+  first change comes at most 3 s after the route change (up: straight to
+  4), the last at most 10 s after (down: one tick at a time), no desync and
+  both peers on the true state.
+- No key lost (the `keys_played` test, now with a network): going up with
+  a new key every tick, going down with keys held 4 ticks.
+
+**Checked:** four builds without a warning, ctest 4/4; `measure.py` with
+the defaults: every CSV in `docs/data` has the same content as before (the
+step 7 timing files aside, restored). Over real UDP, `udp_proof.ps1
+-Network "--method adaptive --adapt follow --rtt 50 --rtt-change 200@20"`:
+same hashes in 6 matches out of 6 (3,600 ticks each, clock 1% fast in two
+of them). Every peer ends at delay 1, the delay of 200 ms with the budget
+of 5, after 3 to 5 changes: down from 2 to 0 one tick at a time in the first
+seconds, up to 1 after the change, and in two runs a change back and forth.
+
+**First numbers** (one match each, seed 1, random bots, target conditions
+but the round trip, defaults: budget 5):
+
+| route | adapt | own key delay | opponent's | waits at the limit |
+|---|---|---|---|---|
+| 200 to 50 ms at 20 s | once | 17.1 ms | 59.1 ms | 6 |
+| | follow | 6.6 ms | 59.1 ms | 6 |
+| 50 to 200 ms at 20 s | once | 1.4 ms | 86.1 ms | 202 |
+| | follow | 11.3 ms | 84.8 ms | 24 |
+| 150 to 300 ms at 20 s | once | 4.8 ms | 144.5 ms | 1,773 |
+| | follow | 43.1 ms | 135.5 ms | 104 |
+
+Following trades own key delay for freezes, in both directions: down, it
+gives back the delay chosen for the old round trip (17 to 7 ms); up, it
+takes the delay the new one needs, and the waits at the rollback limit
+(each a frozen frame) fall by 8 to 17 times. Task 18.3 measures it on 8
+seeds and both kinds of bots.

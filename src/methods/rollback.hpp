@@ -99,6 +99,7 @@ private:
 
     [[nodiscard]] int advantage() const;
     void adapt_delay();
+    void follow_delay(int wanted);
     void measure_round_trip(std::uint32_t ack);
     [[nodiscard]] sim::PlayerInput opponent_input(std::uint32_t tick) const;
     // Returns the first tick already played whose opponent keys turn out to
@@ -156,6 +157,10 @@ private:
     int trip_count_ = 0;
     int changed_round_ = -1;
     int lowering_to_ = -1;
+    // Adaptive::kFollow: the frame of the last look, and the delay it wanted
+    // (-1: none yet).
+    std::uint32_t looked_frame_ = 0;
+    int last_wanted_ = -1;
 
     // Adaptive with smoothing: whether the last end_tick played ticks again,
     // where the screen showed the opponent and in which round, and the glide

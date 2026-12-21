@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -278,8 +279,9 @@ struct Played {
     int delay_end = 0;
 };
 
-Played keys_played(const methods::Settings& settings, std::uint32_t hold) {
-    methods::Session game(net::Conditions{}, 1, settings);
+Played keys_played(const methods::Settings& settings, std::uint32_t hold,
+                   const net::Conditions& conditions = {}) {
+    methods::Session game(conditions, 1, settings);
     std::uint32_t pressed_at = 0;
     while (!sim::match_over(game.true_state())) {
         ++pressed_at;
@@ -326,4 +328,80 @@ TEST_CASE("with slow bullets, lowering the delay loses no key") {
     const Played held = keys_played(settings, 4);
     CHECK(held.never.empty());
     CHECK(held.delay_end == 0);
+}
+
+namespace {
+
+// A perfect network whose round trip goes from `from` to `to` at 20 s.
+net::Conditions route_change(std::chrono::milliseconds from, std::chrono::milliseconds to) {
+    net::Conditions conditions = one_way(from / 2);
+    conditions.change_at = 20s;
+    conditions.changed_latency = to / 2;
+    return conditions;
+}
+
+constexpr std::uint32_t kChangeFrame = 20 * sim::kTicksPerSecond;
+
+}  // namespace
+
+// With a budget of 2: delay 0 at 50 ms, 4 at 200 ms (one way 6 ticks).
+TEST_CASE("with slow bullets and follow, the delay follows the round trip both ways") {
+    methods::Settings settings = adaptive(sim::Weapon::kBullets, sim::Arena::kOpen);
+    for (const auto& [from, to, before, after] :
+         {std::tuple{50ms, 200ms, 0, 4}, std::tuple{200ms, 50ms, 4, 0}}) {
+        CAPTURE(from.count());
+        for (const methods::Adapt adapt : {methods::Adapt::kOnce, methods::Adapt::kFollow}) {
+            CAPTURE(methods::name(adapt));
+            settings.adapt = adapt;
+            methods::Session game(route_change(from, to), 1, settings);
+            play_match(game, 1);
+            for (int player = 0; player < sim::kPlayerCount; ++player) {
+                CAPTURE(player);
+                const methods::RollbackPeer& peer = game.peer(player);
+                CHECK_FALSE(peer.desync_tick().has_value());
+                const auto& changes = peer.metrics().delay_changes;
+                REQUIRE_FALSE(changes.empty());
+                // Before the change, the delay of the first round trip.
+                int delay = 2;
+                for (const methods::ClientMetrics::DelayChange& change : changes) {
+                    if (change.frame < kChangeFrame) {
+                        delay = change.to;
+                    }
+                }
+                CHECK(delay == before);
+                if (adapt == methods::Adapt::kOnce) {
+                    CHECK(changes.back().frame < kChangeFrame);
+                    CHECK(peer.input_delay() == before);
+                    continue;
+                }
+                CHECK(peer.input_delay() == after);
+                // Up at once, about two looks after the change; down one tick
+                // at a time, where the random keys repeat.
+                const auto first_after = std::ranges::find_if(
+                    changes, [](const auto& change) { return change.frame > kChangeFrame; });
+                REQUIRE(first_after != changes.end());
+                CAPTURE(first_after->frame);
+                CHECK(first_after->frame <= kChangeFrame + 3 * sim::kTicksPerSecond);
+                if (after > before) {
+                    CHECK(first_after->to == after);
+                }
+                CHECK(changes.back().frame <= kChangeFrame + 10 * sim::kTicksPerSecond);
+            }
+            CHECK(game.peer(0).state() == game.true_state());
+            CHECK(game.peer(1).state() == game.true_state());
+        }
+    }
+}
+
+TEST_CASE("with slow bullets and follow, a changing round trip loses no key") {
+    methods::Settings settings = adaptive(sim::Weapon::kBullets, sim::Arena::kOpen);
+    settings.adapt = methods::Adapt::kFollow;
+    // Up: the delay rises at once, repeating the last keys.
+    const Played up = keys_played(settings, 1, route_change(50ms, 200ms));
+    CHECK(up.never.empty());
+    CHECK(up.delay_end == 4);
+    // Down: keys held 4 ticks, so the delay can go down where they repeat.
+    const Played down = keys_played(settings, 4, route_change(200ms, 50ms));
+    CHECK(down.never.empty());
+    CHECK(down.delay_end == 0);
 }

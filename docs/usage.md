@@ -56,6 +56,15 @@ not from the start of the match, so the two directions change a little apart:
 build/msvc/src/app/Release/latency_app.exe --method rollback --rtt-change 50@20
 ```
 
+With slow bullets, adaptive chooses its input delay once, after a second;
+`--adapt follow` looks again every second, raises the delay at once and
+lowers it one tick at a time, changing only when two looks in a row agree
+(with instant shots it chooses at every round start either way):
+
+```
+build/msvc/src/app/Release/latency_app.exe --method adaptive --adapt follow --rtt 50 --rtt-change 200@20
+```
+
 Compare two methods on one screen: Blue's screen with the `--left` method
 (naive by default) on the left, with `--method` on the right, same keys and same
 network seed. Blue plays with the keyboard, Red is a bot. `--frames <dir>` plays

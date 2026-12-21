@@ -79,10 +79,11 @@ void RollbackPeer::measure_round_trip(std::uint32_t ack) {
 //   the next n ticks, as the ticks they would go to already have keys. No
 //   tick is ever given other keys than the ones it first had, so both peers
 //   still play the same inputs.
-// - With slow bullets there is no freeze: chosen once, after one second.
-//   Raising happens at once (the repeated keys lose nothing). Lowering goes
-//   one tick at a time, each at a tick whose keys repeat the last ones taken
-//   (see begin_tick): the dropped keys are a copy of keys that are played.
+// - With slow bullets there is no freeze: chosen once, after one second, or
+//   every second with Adapt::kFollow (see follow_delay). Raising happens at
+//   once (the repeated keys lose nothing). Lowering goes one tick at a time,
+//   each at a tick whose keys repeat the last ones taken (see begin_tick):
+//   the dropped keys are a copy of keys that are played.
 void RollbackPeer::adapt_delay() {
     const std::optional<int> trip = round_trip();
     if (!trip) {
@@ -104,6 +105,9 @@ void RollbackPeer::adapt_delay() {
         if (frozen < touched) {
             return;
         }
+    } else if (settings_.adapt == Adapt::kFollow) {
+        follow_delay(wanted);
+        return;
     } else {
         if (frame_ != sim::kTicksPerSecond || changed_round_ >= 0) {
             return;
@@ -119,6 +123,33 @@ void RollbackPeer::adapt_delay() {
     changed_round_ = state_.round;
     delay_ = static_cast<std::uint32_t>(wanted);
     metrics_.delay_changes.push_back({.frame = frame_, .from = now, .to = wanted});
+}
+
+// Slow bullets, Adapt::kFollow: a look every second of frames. The first
+// look, after one second, acts at once, as with kOnce. After it, the delay
+// changes only when two looks in a row want the same one, so that jitter and
+// a few late measures do not make it flap: about two seconds after the round
+// trip changes, once the measures (the last 16) have followed. A new wanted
+// delay replaces a lowering under way; one at the delay now stops it.
+void RollbackPeer::follow_delay(int wanted) {
+    if (frame_ == 0 || frame_ % sim::kTicksPerSecond != 0 || frame_ == looked_frame_) {
+        return;
+    }
+    looked_frame_ = frame_;
+    const bool first = last_wanted_ < 0;
+    const bool steady = wanted == last_wanted_;
+    last_wanted_ = wanted;
+    if (!first && !steady) {
+        return;
+    }
+    const int now = static_cast<int>(delay_);
+    if (wanted > now) {
+        lowering_to_ = -1;
+        delay_ = static_cast<std::uint32_t>(wanted);
+        metrics_.delay_changes.push_back({.frame = frame_, .from = now, .to = wanted});
+    } else {
+        lowering_to_ = wanted < now ? wanted : -1;
+    }
 }
 
 // How many ticks this peer's inputs are ahead of the opponent's it has

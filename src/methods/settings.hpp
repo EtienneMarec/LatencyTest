@@ -34,6 +34,17 @@ enum class Method : std::uint8_t {
     return "?";
 }
 
+// Adaptive with slow bullets: when the input delay is chosen. With instant
+// shots it is chosen again at every round start either way.
+enum class Adapt : std::uint8_t {
+    kOnce,    // Once, after one second.
+    kFollow,  // After one second, then looked at again every second.
+};
+
+[[nodiscard]] constexpr const char* name(Adapt adapt) {
+    return adapt == Adapt::kFollow ? "follow" : "once";
+}
+
 // How the server judges an instant shot. Naive and rollback ignore it.
 enum class HitRule : std::uint8_t {
     kPresent,  // Against the opponent where the server has them now.
@@ -147,6 +158,10 @@ struct Settings {
     // a rollback peer also sends again what the other has not acknowledged.
     // Only what is encoded changes. docs/journal.md, step 17.
     int input_history_ticks = 8;
+    // Adaptive with slow bullets: whether the delay follows the round trip
+    // all match long (see RollbackPeer::follow_delay). docs/journal.md,
+    // step 18.
+    Adapt adapt = Adapt::kOnce;
 };
 
 inline constexpr int kMaxRollbackLimit = 30;

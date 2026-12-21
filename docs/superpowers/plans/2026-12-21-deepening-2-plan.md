@@ -211,3 +211,8 @@ measured budget. Then the docs.
   their pace once, from the first message, so they cannot follow a change:
   from 150 to 300 ms every key after the change misses its tick; rollback
   follows at once.
+- Task 18.2: `--adapt once|follow` (`RollbackPeer::follow_delay`). Tests on a
+  perfect network, 50 to 200 ms and 200 to 50 ms: follows within 3 s up, 10 s
+  down, no key lost, same hashes; UDP 6 out of 6. First numbers: following
+  trades own key delay for freezes (150 to 300 ms: waits at the limit 1,773
+  to 104, own key delay 4.8 to 43 ms).

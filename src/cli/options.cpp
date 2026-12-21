@@ -92,6 +92,9 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
             ok = parse(text, methods::kMaxAdaptiveDelay, options.settings.guess_budget_ticks);
         } else if (name == "--smooth") {
             ok = parse(text, 30, options.settings.smooth_ticks);
+        } else if (name == "--adapt") {
+            ok = text == "once" || text == "follow";
+            options.settings.adapt = text == "follow" ? methods::Adapt::kFollow : methods::Adapt::kOnce;
         } else if (name == "--history") {
             ok = parse(text, protocol::kInputHistory, options.settings.input_history_ticks) &&
                  options.settings.input_history_ticks >= 1;
