@@ -2487,3 +2487,21 @@ shows both at delay 2 at tick 30, then rollback 2 and adaptive 0 at tick
 the first 16 hex characters of its SHA-256), as its status line lost the
 setting. Not checked: `latency_peer`'s window. The step 8 video and still
 frame were made before and still show `delay 2` in the status line.
+
+## 2026-12-21: the README's delay chart at the target loss only
+
+The README showed the step 7 delay chart, four panels (0, 1, 5 and 10%
+loss) that look alike, without saying why. Losses barely move the mean
+delays: at 150 ms, from 0% to 10% loss, the opponent's keys go from 198 to
+200 ms under naive, 244 to 246 under prediction, 83 to 85 under rollback
+(random bots, means of seeds 1 to 8). Every message repeats the last 8
+ticks of keys, so a lost one is covered by the next, a tick later. Losses
+show elsewhere: the slowest key of a match (rollback 108 to 125 ms,
+prediction 256 to 290 ms, naive 223 to 248 ms) and naive's opponent jumps
+(35 to 130 a match), as naive has nothing to guess a lost update from.
+Rollback's jumps do not move (294 to 292): they come from wrong guesses of
+the opponent's keys, not from losses.
+
+`measure.py` now also draws docs/media/step7-delay-target.png, the same
+chart at 5% loss only, which the README shows with those numbers; the four
+panels stay linked. Redrawing left every other chart byte for byte the same.

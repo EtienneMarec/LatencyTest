@@ -41,12 +41,18 @@ sooner, at the price of about 300 visible jumps a match, when a guess of
 their keys was wrong; adaptive spreads those jumps over 3 frames and drops
 the input delay to 0 when the ping allows it. Naive is late on everything.
 
-![Delay between a key press and the screen](docs/media/step7-delay.png)
+![Delay between a key press and the screen, at 5% loss](docs/media/step7-delay-target.png)
 
-Every round trip and loss, and the [jumps](docs/media/step7-jumps.png) and
-[work per tick](docs/media/step7-compute.png) behind them, come from 960
-matches that `python scripts/measure.py` remakes byte for byte. A rollback of
-8 ticks costs about 0.4 µs here.
+Losses barely move these means: from 0% to 10% loss at 150 ms, 1 to 2 ms,
+as each message repeats the last 8 ticks of keys and the next one, 17 ms
+later, covers a lost one. They show in the slowest key of a match (108 to
+125 ms under rollback, 256 to 290 ms under prediction) and in naive's jumps
+(35 to 130 a match): with nothing to guess from, a lost update is a jump.
+
+[Every loss](docs/media/step7-delay.png), and the
+[jumps](docs/media/step7-jumps.png) and [work per tick](docs/media/step7-compute.png)
+behind them, come from 960 matches that `python scripts/measure.py` remakes
+byte for byte. A rollback of 8 ticks costs about 0.4 µs here.
 
 ## Hit registration
 

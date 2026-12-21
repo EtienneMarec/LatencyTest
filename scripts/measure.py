@@ -131,12 +131,13 @@ def means_by_cell(rows, value):
     return {cell: statistics.mean(values) for cell, values in cells.items()}
 
 
-def small_multiples(plt, rows_of_panels, title, path, note):
-    """One row of four panels (one per loss) per measure, round trip across."""
-    figure, axes = plt.subplots(len(rows_of_panels), len(LOSSES), sharex=True, sharey="row",
-                                figsize=(13, 3.3 * len(rows_of_panels) + 0.9), squeeze=False)
+def small_multiples(plt, rows_of_panels, title, path, note, losses=LOSSES, width=13,
+                    note_width=190):
+    """One row of panels (one per loss) per measure, round trip across."""
+    figure, axes = plt.subplots(len(rows_of_panels), len(losses), sharex=True, sharey="row",
+                                figsize=(width, 3.3 * len(rows_of_panels) + 0.9), squeeze=False)
     for row_index, (y_label, series) in enumerate(rows_of_panels):
-        for column, loss in enumerate(LOSSES):
+        for column, loss in enumerate(losses):
             ax = axes[row_index][column]
             for method, values in series.items():
                 ys = [values[(method, loss, rtt)] for rtt in ROUND_TRIPS]
@@ -144,7 +145,7 @@ def small_multiples(plt, rows_of_panels, title, path, note):
                         solid_capstyle="round", solid_joinstyle="round", marker="o",
                         markersize=4.5, markeredgecolor="white", markeredgewidth=1.2,
                         clip_on=False, zorder=3)
-                if column == len(LOSSES) - 1:
+                if column == len(losses) - 1:
                     ax.annotate(LABELS[method], (ROUND_TRIPS[-1], ys[-1]), xytext=(6, 0),
                                 textcoords="offset points", va="center", fontsize=9,
                                 color=TEXT)
@@ -170,7 +171,7 @@ def small_multiples(plt, rows_of_panels, title, path, note):
     figure.legend(handles, [LABELS[m] for m in METHODS], loc="upper right", ncol=3,
                   frameon=False, fontsize=9.5)
     figure.suptitle(title, x=0.01, ha="left", fontsize=12.5, color=TEXT)
-    figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
+    figure.text(0.01, 0.005, textwrap.fill(note, note_width), fontsize=8, color=TEXT_SECONDARY,
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.045, 0.97, 0.97))
     figure.savefig(path, dpi=110, facecolor="white")
@@ -197,6 +198,14 @@ def plot():
         ("your keys on your screen (ms)", {m: own for m in METHODS}),
         ("the opponent's keys on your screen (ms)", {m: opponent for m in METHODS}),
     ], "Delay between a key press and the screen", MEDIA / "step7-delay.png", NOTE)
+    # The README's chart: the target loss only. Losses move these means by 1 to
+    # 2 ms (each message repeats the last 8 ticks of keys), so the four panels
+    # above look alike.
+    small_multiples(plt, [
+        ("your keys on your screen (ms)", {m: own for m in METHODS}),
+        ("the opponent's keys on your screen (ms)", {m: opponent for m in METHODS}),
+    ], "Delay between a key press and the screen", MEDIA / "step7-delay-target.png",
+        NOTE, losses=(5,), width=7.5, note_width=105)
 
     jumps = means_by_cell(grid, lambda r: int(r["opp_jumps"]))
     fixes = means_by_cell(grid, lambda r: int(r["corrections"]) + int(r["rollbacks"]))
