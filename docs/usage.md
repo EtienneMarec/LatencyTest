@@ -188,8 +188,9 @@ build/msvc/src/tools/Release/latency_delay_tool.exe --budget > docs/data/step19-
 python scripts/budget_table.py
 ```
 
-Remake every measure and chart of steps 7 and 10 (builds in Release first, about a minute;
-needs Python with matplotlib). `latency_bench` alone prints the cost of a
+Remake every measure and chart from step 7 on, except step 9's (builds in
+Release first; about 6 minutes; needs Python with matplotlib; `--plots-only`
+draws the charts from the CSV files already there). `latency_bench` alone prints the cost of a
 rollback by depth:
 
 ```

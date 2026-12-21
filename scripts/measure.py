@@ -1,4 +1,4 @@
-"""Remakes every step 7 and step 10 number and chart with one command.
+"""Remakes every measure of docs/data and its charts with one command.
 
     python scripts/measure.py              build, measure, plot
     python scripts/measure.py --plots-only plot from the CSV files already there
@@ -825,7 +825,7 @@ def plot_routes(plt):
             handles = top.get_legend_handles_labels()
             more = delay.get_legend_handles_labels()
             top.legend(handles[0] + more[0], handles[1] + more[1], frameon=False,
-                       fontsize=8, loc="upper left")
+                       fontsize=8, loc="center right", bbox_to_anchor=(1, 0.5), ncols=2)
     figure.suptitle("A route change: following the round trip trades own key delay for "
                     "freezes", x=0.01, ha="left", fontsize=12.5, color=TEXT)
     note = ("One match of each, seed 1, random bots, 5% loss and the target jitter, second by "
@@ -930,7 +930,7 @@ def plot_crowd(plt):
     cost = crowd_table.read_cost(CROWD_COST)
     frames = crowd_table.read_frames(5, TIMING)
     crowds = sorted(cost)
-    figure, (left, right) = plt.subplots(1, 2, figsize=(14, 5.2))
+    figure, (left, right) = plt.subplots(1, 2, figsize=(14, 5.8))
     left.step(crowds, [crowd_table.deepest_fit(cost, crowd) for crowd in crowds], where="post",
               color=TEXT, linewidth=2, label="deepest rollback that fits in 16.7 ms")
     for rtt, color in CROWD_ROUND_TRIPS:
@@ -969,7 +969,7 @@ def plot_crowd(plt):
             "docs/data/step7-timing.csv.")
     figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
                 ha="left", va="bottom")
-    figure.tight_layout(rect=(0, 0.08, 1, 0.95))
+    figure.tight_layout(rect=(0, 0.15, 1, 0.95))
     path = MEDIA / "step19-crowd.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
