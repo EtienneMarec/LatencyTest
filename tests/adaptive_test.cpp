@@ -268,51 +268,62 @@ TEST_CASE("smoothing changes what the screen shows, never the game") {
 
 namespace {
 
-// A match on a perfect network where Blue presses a different key at every
-// tick (the tick's number, written in the aim, which slow bullets ignore).
-// Returns the ticks whose key no tick of the game ever played, among those
-// whose key could still fit before the end of the match.
-std::vector<std::uint32_t> keys_never_played(const methods::Settings& settings) {
+// A match on a perfect network where Blue presses a new key every `hold`
+// ticks (its number, written in the aim, which slow bullets ignore: Blue
+// never fires). Returns the keys no tick of the game ever played, among those
+// whose ticks could still fit before the end of the match, and Blue's delay
+// at the end.
+struct Played {
+    std::vector<std::uint32_t> never;
+    int delay_end = 0;
+};
+
+Played keys_played(const methods::Settings& settings, std::uint32_t hold) {
     methods::Session game(net::Conditions{}, 1, settings);
     std::uint32_t pressed_at = 0;
     while (!sim::match_over(game.true_state())) {
         ++pressed_at;
-        const sim::PlayerInput key{.aim_x = static_cast<std::int8_t>(pressed_at & 0x7f),
-                                   .aim_y = static_cast<std::int8_t>(pressed_at >> 7)};
+        const std::uint32_t number = (pressed_at - 1) / hold + 1;
+        const sim::PlayerInput key{.aim_x = static_cast<std::int8_t>(number & 0x7f),
+                                   .aim_y = static_cast<std::int8_t>(number >> 7)};
         game.tick({key, sim::PlayerInput{}});
     }
     std::vector<bool> played(pressed_at + 1, false);
     for (std::uint32_t tick = 1; tick <= sim::kMatchTicks; ++tick) {
         const sim::PlayerInput key = game.peer(0).own_input(tick);
-        const auto when = static_cast<std::uint32_t>(key.aim_x) |
-                          (static_cast<std::uint32_t>(key.aim_y) << 7);
-        if (when <= pressed_at) {
-            played[when] = true;
+        const auto number = static_cast<std::uint32_t>(key.aim_x) |
+                            (static_cast<std::uint32_t>(key.aim_y) << 7);
+        if (number <= pressed_at) {
+            played[number] = true;
         }
     }
-    std::vector<std::uint32_t> never;
-    const auto last = sim::kMatchTicks - static_cast<std::uint32_t>(game.peer(0).input_delay());
-    for (std::uint32_t when = 1; when <= last; ++when) {
-        if (!played[when]) {
-            never.push_back(when);
+    Played result{.never = {}, .delay_end = game.peer(0).input_delay()};
+    const auto last_tick = sim::kMatchTicks - static_cast<std::uint32_t>(result.delay_end);
+    for (std::uint32_t number = 1; number <= (last_tick - 1) / hold + 1; ++number) {
+        if (!played[number]) {
+            result.never.push_back(number);
         }
     }
-    return never;
+    return result;
 }
 
 }  // namespace
 
-TEST_CASE("with slow bullets, lowering the delay drops the keys of the next ticks") {
+TEST_CASE("with slow bullets, lowering the delay loses no key") {
     // Rollback keeps its delay of 2: every key is played, 2 ticks late.
     const methods::Settings rollback{.method = methods::Method::kRollback,
                                      .rules = {.weapon = sim::Weapon::kBullets},
                                      .input_delay_ticks = 2};
-    CHECK(keys_never_played(rollback).empty());
-    // Adaptive goes from 2 to 0 after one second: ticks 61 and 62 already
-    // hold the keys pressed at 59 and 60, so the keys pressed at 61 and 62
-    // are never played.
-    const std::vector<std::uint32_t> dropped =
-        keys_never_played(adaptive(sim::Weapon::kBullets, sim::Arena::kOpen));
-    MESSAGE("keys never played: ", dropped.size());
-    CHECK(dropped == std::vector<std::uint32_t>{61, 62});
+    CHECK(keys_played(rollback, 1).never.empty());
+    const methods::Settings settings = adaptive(sim::Weapon::kBullets, sim::Arena::kOpen);
+    // A new key at every tick: no tick repeats the last keys, so adaptive
+    // never lowers its delay of 2, and loses nothing.
+    const Played every_tick = keys_played(settings, 1);
+    CHECK(every_tick.never.empty());
+    CHECK(every_tick.delay_end == 2);
+    // A key held 4 ticks: adaptive goes from 2 to 0, one tick at a time,
+    // each where the key repeats, and every key is still played.
+    const Played held = keys_played(settings, 4);
+    CHECK(held.never.empty());
+    CHECK(held.delay_end == 0);
 }

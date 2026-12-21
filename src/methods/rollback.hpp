@@ -148,12 +148,14 @@ private:
     int waits_left_ = 0;
 
     // Adaptive: when each own input tick was first sent, as ticks_ (0: not
-    // sent), the last round trips measured, and the round of the last delay
-    // change (one per round at most).
+    // sent), the last round trips measured, the round of the last delay
+    // change (one per round at most) and, with slow bullets, the delay it is
+    // lowering to, one tick at a time.
     std::vector<std::uint32_t> sent_at_;
     std::array<int, kRoundTripSamples> trips_{};
     int trip_count_ = 0;
     int changed_round_ = -1;
+    int lowering_to_ = -1;
 
     // Adaptive with smoothing: whether the last end_tick played ticks again,
     // where the screen showed the opponent and in which round, and the glide

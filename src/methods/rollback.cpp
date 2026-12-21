@@ -80,6 +80,9 @@ void RollbackPeer::measure_round_trip(std::uint32_t ack) {
 //   tick is ever given other keys than the ones it first had, so both peers
 //   still play the same inputs.
 // - With slow bullets there is no freeze: chosen once, after one second.
+//   Raising happens at once (the repeated keys lose nothing). Lowering goes
+//   one tick at a time, each at a tick whose keys repeat the last ones taken
+//   (see begin_tick): the dropped keys are a copy of keys that are played.
 void RollbackPeer::adapt_delay() {
     const std::optional<int> trip = round_trip();
     if (!trip) {
@@ -106,7 +109,10 @@ void RollbackPeer::adapt_delay() {
             return;
         }
         changed_round_ = state_.round;
-        if (wanted == now) {
+        if (wanted < now) {
+            lowering_to_ = wanted;
+        }
+        if (wanted <= now) {
             return;
         }
     }
@@ -158,6 +164,18 @@ std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput p
             ++metrics_.sync_waits;
         } else {
             frame_ = next;
+            // Lowering by one with slow bullets: the keys pressed now would
+            // go to own_newest_, which already holds the last keys taken, so
+            // only when they are the same (see adapt_delay).
+            if (lowering_to_ >= 0 && own_newest_ <= sim::kMatchTicks &&
+                pressed == own_[own_newest_]) {
+                const int now = static_cast<int>(delay_);
+                --delay_;
+                metrics_.delay_changes.push_back({.frame = frame_, .from = now, .to = now - 1});
+                if (static_cast<int>(delay_) == lowering_to_) {
+                    lowering_to_ = -1;
+                }
+            }
             // Only after a delay change can the tick be another than the one
             // after own_newest_: see adapt_delay.
             const std::uint32_t target = frame_ + delay_;
