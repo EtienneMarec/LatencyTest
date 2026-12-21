@@ -92,6 +92,19 @@ std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput p
     for (std::uint32_t i = 0; i < message.count; ++i) {
         message.inputs[i] = own_[newest - i];
     }
+    // What the opponent may lack between what it said it has and the inputs
+    // above: sent again. Most of it is usually still on its way; the copies
+    // are ignored on arrival.
+    message.ack = contiguous_;
+    const std::uint32_t oldest_sent = newest - message.count + 1;
+    if (opponent_ack_ + 1 < oldest_sent) {
+        message.resend_tick = opponent_ack_ + 1;
+        message.resend_count = static_cast<std::uint8_t>(std::min<std::uint32_t>(
+            oldest_sent - message.resend_tick, protocol::kResendLimit));
+        for (std::uint32_t i = 0; i < message.resend_count; ++i) {
+            message.resent[i] = own_[message.resend_tick + i];
+        }
+    }
     message.advantage = static_cast<std::int8_t>(std::clamp(advantage(), -127, 127));
     if (confirmed_ > 0) {
         message.hash_tick = confirmed_;
@@ -134,18 +147,25 @@ std::optional<std::uint32_t> RollbackPeer::store(const protocol::PeerMessage& me
         compare_hash(message.hash_tick, message.hash);
     }
 
+    opponent_ack_ = std::max(opponent_ack_, message.ack);
+
     std::optional<std::uint32_t> first_wrong;
-    for (std::uint32_t i = 0; i < message.count; ++i) {
-        const std::uint32_t tick = message.tick - i;
+    const auto keep = [&](std::uint32_t tick, sim::PlayerInput input) {
         if (tick > sim::kMatchTicks || known_[tick] != 0) {
-            continue;
+            return;
         }
         known_[tick] = 1;
-        received_[tick] = message.inputs[i];
+        received_[tick] = input;
         newest_received_ = std::max(newest_received_, tick);
         if (tick <= state_.tick && used_[tick] != received_[tick]) {
             first_wrong = std::min(first_wrong.value_or(tick), tick);
         }
+    };
+    for (std::uint32_t i = 0; i < message.count; ++i) {
+        keep(message.tick - i, message.inputs[i]);
+    }
+    for (std::uint32_t i = 0; i < message.resend_count; ++i) {
+        keep(message.resend_tick + i, message.resent[i]);
     }
     while (contiguous_ < sim::kMatchTicks && known_[contiguous_ + 1] != 0) {
         ++contiguous_;

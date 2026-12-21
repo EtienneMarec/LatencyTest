@@ -120,6 +120,8 @@ private:
     // Staying in step with the other peer.
     bool heard_ = false;
     std::uint32_t opponent_advantage_tick_ = 0;  // Of the message it came in.
+    // The newest tick up to which the opponent has every input of this peer.
+    std::uint32_t opponent_ack_ = 0;
     int opponent_advantage_ = 0;
     std::uint32_t ticks_ = 0;
     int advantage_gap_sum_ = 0;  // Over the current sync interval.

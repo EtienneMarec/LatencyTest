@@ -16,7 +16,7 @@ enum Kind : std::uint8_t {
 
 // Changed whenever a message's layout changes, so that two different builds
 // refuse to play together.
-constexpr std::uint8_t kProtocolVersion = 5;
+constexpr std::uint8_t kProtocolVersion = 6;
 
 constexpr std::uint8_t kAllButtons = sim::kUp | sim::kDown | sim::kLeft | sim::kRight | sim::kFire;
 
@@ -82,7 +82,8 @@ std::vector<std::uint8_t> encode(const StateMessage& message) {
 }
 
 // Layout: kind, u32 tick, u8 count, count inputs newest first, i8 advantage,
-// u32 hash tick, u64 hash. 22 to 43 bytes.
+// u32 hash tick, u64 hash, u32 ack, u8 resend count, then if it is not 0:
+// u32 resend tick and the inputs sent again, oldest first. 27 to 148 bytes.
 std::vector<std::uint8_t> encode(const PeerMessage& message) {
     util::ByteWriter out;
     out.u8(kPeer);
@@ -94,6 +95,14 @@ std::vector<std::uint8_t> encode(const PeerMessage& message) {
     out.u8(static_cast<std::uint8_t>(message.advantage));
     out.u32(message.hash_tick);
     out.u64(message.hash);
+    out.u32(message.ack);
+    out.u8(message.resend_count);
+    if (message.resend_count > 0) {
+        out.u32(message.resend_tick);
+        for (int i = 0; i < message.resend_count; ++i) {
+            write_input(out, message.resent[i]);
+        }
+    }
     return out.bytes();
 }
 
@@ -194,6 +203,24 @@ std::optional<PeerMessage> decode_peer(std::span<const std::uint8_t> bytes) {
     message.advantage = static_cast<std::int8_t>(in.u8());
     message.hash_tick = in.u32();
     message.hash = in.u64();
+    message.ack = in.u32();
+    message.resend_count = in.u8();
+    if (message.resend_count > kResendLimit) {
+        return std::nullopt;
+    }
+    if (message.resend_count > 0) {
+        message.resend_tick = in.u32();
+        if (message.resend_tick < 1) {
+            return std::nullopt;
+        }
+        for (int i = 0; i < message.resend_count; ++i) {
+            const auto input = read_input(in);
+            if (!input) {
+                return std::nullopt;
+            }
+            message.resent[i] = *input;
+        }
+    }
     if (!in.complete()) {
         return std::nullopt;
     }

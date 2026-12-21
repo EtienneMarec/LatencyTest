@@ -21,6 +21,9 @@ void write_input(util::ByteWriter& out, sim::PlayerInput input);
 // 10^10 packets.
 inline constexpr int kInputHistory = 8;
 
+// The most older inputs a rollback peer sends again in one message.
+inline constexpr int kResendLimit = 32;
+
 // What a client's screen said of a shot: hit, and where the opponent was
 // shown, or missed. Judged by the server only under HitRule::kClaim.
 struct Claim {
@@ -76,6 +79,16 @@ struct PeerMessage {
     // known for. 0: none yet. Used to detect a desynchronization.
     std::uint32_t hash_tick = 0;
     std::uint64_t hash = 0;
+    // The newest game tick up to which the sender has every input of the
+    // receiver. The receiver sends again what lies between it and its newest
+    // inputs: without it, a run of kInputHistory lost messages would lose
+    // inputs for good.
+    std::uint32_t ack = 0;
+    // Older inputs sent again, oldest first: resent[i] is played at
+    // resend_tick + i. None if resend_count is 0.
+    std::uint32_t resend_tick = 0;
+    std::uint8_t resend_count = 0;
+    std::array<sim::PlayerInput, kResendLimit> resent{};
 
     bool operator==(const PeerMessage&) const = default;
 };

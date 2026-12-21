@@ -116,14 +116,43 @@ TEST_CASE("a peer message survives a trip through bytes") {
         .tick = 70'000, .count = 2, .advantage = -3, .hash_tick = 69'990, .hash = 0x0123'4567'89AB'CDEF};
     message.inputs[0] = {.buttons = sim::kDown | sim::kFire, .aim_x = -60, .aim_y = 61};
     message.inputs[1] = {.buttons = sim::kRight, .aim_x = 0, .aim_y = 0};
+    message.ack = 69'995;
     const auto bytes = protocol::encode(message);
-    CHECK(bytes.size() == 25);
+    CHECK(bytes.size() == 30);
     CHECK(protocol::decode_peer(bytes) == message);
 
     message.count = protocol::kInputHistory;
     message.advantage = 127;
-    CHECK(protocol::encode(message).size() == 43);
+    CHECK(protocol::encode(message).size() == 48);
     CHECK(protocol::decode_peer(protocol::encode(message)) == message);
+
+    // Older inputs sent again, oldest first.
+    message.resend_tick = 69'950;
+    message.resend_count = 3;
+    message.resent[0] = {.buttons = sim::kLeft, .aim_x = 5, .aim_y = -5};
+    message.resent[2] = {.buttons = sim::kFire, .aim_x = 1, .aim_y = 1};
+    CHECK(protocol::encode(message).size() == 48 + 4 + 9);
+    CHECK(protocol::decode_peer(protocol::encode(message)) == message);
+    message.resend_count = protocol::kResendLimit;
+    CHECK(protocol::decode_peer(protocol::encode(message)) == message);
+}
+
+TEST_CASE("inputs sent again start at tick 1 or later, at most kResendLimit of them") {
+    protocol::PeerMessage message{.tick = 40, .count = 8, .resend_tick = 1, .resend_count = 2};
+    CHECK(protocol::decode_peer(protocol::encode(message)).has_value());
+    message.resend_tick = 0;
+    CHECK_FALSE(protocol::decode_peer(protocol::encode(message)).has_value());
+    // One more than the limit, made by hand: encode does not write past it.
+    message.resend_tick = 1;
+    message.resend_count = protocol::kResendLimit;
+    auto bytes = protocol::encode(message);
+    REQUIRE(protocol::decode_peer(bytes).has_value());
+    // kind, tick, count, 8 inputs, advantage, hash tick, hash, ack.
+    constexpr std::size_t kResendCountAt = 1 + 4 + 1 + 8 * 3 + 1 + 4 + 8 + 4;
+    REQUIRE(bytes[kResendCountAt] == protocol::kResendLimit);
+    bytes[kResendCountAt] = protocol::kResendLimit + 1;
+    bytes.insert(bytes.end(), {0, 0, 0});
+    CHECK_FALSE(protocol::decode_peer(bytes).has_value());
 }
 
 TEST_CASE("a peer message follows the same input rules as an input message") {
