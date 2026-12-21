@@ -2441,3 +2441,33 @@ Left open: whether adaptive loses keys when it lowers its input delay in
 the middle of a match (task 2, a guess), the `delay 2` shown under adaptive
 in the window, and why smoothing raises the count of jumps with random bots
 but lowers it in duels (task 1).
+
+## 2026-12-21: adaptive drops two keys a match with slow bullets
+
+A question left open by step 8 (task 2): does adaptive lose keys when it
+lowers its input delay? **Yes, with slow bullets: the keys pressed in the n
+ticks after the change, n being how much it lowers.** Step 16 built it so
+(lowering "drops the keys pressed in the next n ticks, as the ticks they
+would go to already have keys"), which keeps both peers on the same inputs;
+with instant shots those ticks are frozen, so the dropped keys would have
+done nothing. With slow bullets there is no freeze: the change comes at
+1 s, in the middle of play, and the dropped keys are real ones.
+
+**Measured.** A new test plays a match on a perfect network where Blue
+presses a different key at every tick (its number, written in the aim, which
+bullets ignore), then looks for each key among the keys the game played.
+Rollback with delay 2: every key is played, 2 ticks late. Adaptive going
+from 2 to 0 at 1 s: the keys pressed at ticks 61 and 62 are never played;
+ticks 61 and 62 play the keys pressed at 59 and 60 a second time. With the
+defaults (guess budget 5) the delay goes from 2 to 0 at every round trip up
+to 150 ms, so each player loses 2 ticks of keys (33 ms) once a match; at
+200 ms, where they give a delay of 1 (step 16, with instant shots), it
+would be one tick, not measured with bullets. Raising the delay drops nothing: it repeats the
+last keys, so the next keys come later.
+
+This explains the step 8 video's first try: with the keys of the game
+without network, rollback's game is that game 2 ticks late, while adaptive's
+plays a different sequence of keys from tick 61 on, and drifted away.
+
+Not done: no fix was tried. Any fix changes adaptive's matches with bullets,
+and so the step 16 data, which must not change unasked.

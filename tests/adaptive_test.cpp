@@ -265,3 +265,54 @@ TEST_CASE("smoothing changes what the screen shows, never the game") {
         CHECK(smooth.largest_jump <= 2 * step + smooth.largest_offset / 3 + 1);
     }
 }
+
+namespace {
+
+// A match on a perfect network where Blue presses a different key at every
+// tick (the tick's number, written in the aim, which slow bullets ignore).
+// Returns the ticks whose key no tick of the game ever played, among those
+// whose key could still fit before the end of the match.
+std::vector<std::uint32_t> keys_never_played(const methods::Settings& settings) {
+    methods::Session game(net::Conditions{}, 1, settings);
+    std::uint32_t pressed_at = 0;
+    while (!sim::match_over(game.true_state())) {
+        ++pressed_at;
+        const sim::PlayerInput key{.aim_x = static_cast<std::int8_t>(pressed_at & 0x7f),
+                                   .aim_y = static_cast<std::int8_t>(pressed_at >> 7)};
+        game.tick({key, sim::PlayerInput{}});
+    }
+    std::vector<bool> played(pressed_at + 1, false);
+    for (std::uint32_t tick = 1; tick <= sim::kMatchTicks; ++tick) {
+        const sim::PlayerInput key = game.peer(0).own_input(tick);
+        const auto when = static_cast<std::uint32_t>(key.aim_x) |
+                          (static_cast<std::uint32_t>(key.aim_y) << 7);
+        if (when <= pressed_at) {
+            played[when] = true;
+        }
+    }
+    std::vector<std::uint32_t> never;
+    const auto last = sim::kMatchTicks - static_cast<std::uint32_t>(game.peer(0).input_delay());
+    for (std::uint32_t when = 1; when <= last; ++when) {
+        if (!played[when]) {
+            never.push_back(when);
+        }
+    }
+    return never;
+}
+
+}  // namespace
+
+TEST_CASE("with slow bullets, lowering the delay drops the keys of the next ticks") {
+    // Rollback keeps its delay of 2: every key is played, 2 ticks late.
+    const methods::Settings rollback{.method = methods::Method::kRollback,
+                                     .rules = {.weapon = sim::Weapon::kBullets},
+                                     .input_delay_ticks = 2};
+    CHECK(keys_never_played(rollback).empty());
+    // Adaptive goes from 2 to 0 after one second: ticks 61 and 62 already
+    // hold the keys pressed at 59 and 60, so the keys pressed at 61 and 62
+    // are never played.
+    const std::vector<std::uint32_t> dropped =
+        keys_never_played(adaptive(sim::Weapon::kBullets, sim::Arena::kOpen));
+    MESSAGE("keys never played: ", dropped.size());
+    CHECK(dropped == std::vector<std::uint32_t>{61, 62});
+}
