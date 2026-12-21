@@ -353,7 +353,9 @@ void RollbackPeer::compose() {
 // starts from where it showed them and closes the gap over smooth_ticks:
 // after k of them, the opponent is shown at the game's place plus
 // (smooth_ticks - k) / smooth_ticks of the gap. They keep moving as in the
-// game meanwhile. A new round puts them back at their start at once. Only the
+// game meanwhile. A new round puts them back at their start at once, and so
+// does a round taken back (a hit guessed wrong): gliding from the start to
+// their place drew them running across the arena, up to 250 px off. Only the
 // screen changes: the game, its hashes and the hits stay the peer's own.
 void RollbackPeer::glide(sim::State& shown) {
     const int smooth = settings_.smooth_ticks;
@@ -366,7 +368,7 @@ void RollbackPeer::glide(sim::State& shown) {
         };
         return sim::Vec2{actual.x + part(glide_from_.x), actual.y + part(glide_from_.y)};
     };
-    if (rounds > shown_rounds_) {
+    if (rounds != shown_rounds_) {
         glide_tick_ = 0;
     } else {
         if (glide_tick_ > 0) {

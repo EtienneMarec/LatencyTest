@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <vector>
 
 #include "bots/duelist.hpp"
@@ -159,8 +161,11 @@ namespace {
 
 struct Watched {
     std::vector<std::uint64_t> hashes;  // Each peer's confirmed hashes, one after the other.
-    int jumps = 0;                      // Opponent jumps, both screens.
-    double largest_jump = 0.0;          // In pixels.
+    // Opponent jumps within a round, both screens: moves of more than two
+    // steps between two screens of the same round. A round that starts or
+    // is taken back always moves them at once.
+    int jumps = 0;
+    double largest_jump = 0.0;  // In pixels.
     double largest_offset = 0.0;        // The farthest a glided opponent was shown, in pixels.
     std::size_t glided = 0;             // Ticks the opponent glided, both screens.
     bool screens_are_games = true;      // Every screen showed the peer's own game.
@@ -174,21 +179,29 @@ Watched watch(std::uint64_t seed, int smooth) {
     methods::Session game(net::kTargetConditions, seed, settings);
     bots::RandomInputs bots(seed);
     Watched watched;
+    const double step = static_cast<double>(sim::kPlayerSpeed) / sim::kUnitsPerPixel;
+    std::array<sim::State, sim::kPlayerCount> last{game.screen(0), game.screen(1)};
     while (!sim::match_over(game.true_state())) {
         game.tick(bots.next());
         for (int player = 0; player < sim::kPlayerCount; ++player) {
-            watched.screens_are_games =
-                watched.screens_are_games && game.screen(player) == game.peer(player).state();
+            const sim::State& shown = game.screen(player);
+            watched.screens_are_games = watched.screens_are_games && shown == game.peer(player).state();
+            const sim::Vec2 from = last[player].players[1 - player].position;
+            const sim::Vec2 to = shown.players[1 - player].position;
+            const double moved = std::hypot(static_cast<double>(to.x - from.x),
+                                            static_cast<double>(to.y - from.y)) /
+                                 sim::kUnitsPerPixel;
+            if (methods::rounds_played(shown) == methods::rounds_played(last[player]) &&
+                moved > 2 * step) {
+                ++watched.jumps;
+                watched.largest_jump = std::max(watched.largest_jump, moved);
+            }
+            last[player] = shown;
         }
     }
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         const auto& hashes = game.peer(player).confirmed_hashes();
         watched.hashes.insert(watched.hashes.end(), hashes.begin(), hashes.end());
-        const methods::PlayerMetrics& metrics = game.metrics(player);
-        watched.jumps += metrics.opponent_jumps;
-        for (const double size : metrics.opponent_jump_sizes) {
-            watched.largest_jump = std::max(watched.largest_jump, size);
-        }
         const std::vector<double>& offsets = game.client_metrics(player).glide_offsets;
         watched.glided += offsets.size();
         for (const double offset : offsets) {
