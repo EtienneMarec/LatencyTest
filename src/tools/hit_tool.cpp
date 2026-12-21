@@ -63,6 +63,15 @@
 // and the player's longest freeze: the most time their screen went without a
 // newer key of the opponent.
 //
+// With --adaptive, plays prediction under present and rewind 1,000 ms,
+// rollback with input delays 0 to 3, and adaptive with guess budgets 0 to 3
+// and smoothing over 0, 3 and 6 ticks, at 30/30, 30/200, 200/30, 150/150 and
+// 200/200 ms with 5% loss, in peek, crossing and walls, seeds 1 to 8. Its rows
+// add to those of --rules the input delay (adaptive's first), the budget, the
+// smoothing, the delay the player's peer ended with, the median delay of the
+// player's own keys, the opponent jumps their screen showed, and how far
+// glides showed the opponent from their place.
+//
 // The weapon is always the instant shot: slow bullets have no shot to judge.
 // The bots draw their reaction times and aim errors from the match seed.
 
@@ -108,7 +117,8 @@ std::array<double, 2> median_and_max_ms(std::vector<int> ticks) {
 // Which columns a row has: --grid's, --sweep's, or all.
 // kSpikes: kAll, then the network's bursts and stalls and the screen's
 // longest freeze.
-enum class Columns { kGrid, kRule, kAll, kSpikes };
+// kAdaptive: kAll, then the input delay, smoothing and their effects.
+enum class Columns { kGrid, kRule, kAll, kSpikes, kAdaptive };
 
 methods::Settings duel_settings(const cli::Options& options) {
     methods::Settings settings = options.settings;
@@ -282,13 +292,13 @@ void peek_row(const cli::Options& base, std::array<int, 2> pair) {
     std::printf("%s,%d,%d,%d,%lld,%s,%s,%s,%s,%d,%d,%zu,%d,%d,%s,%s,%s,%s,%s,%s,%s,%d\n",
                 methods::name(method), pair[0], pair[1], network.loss_percent,
                 static_cast<long long>(network.jitter.count() / 1000),
-                method != methods::Method::kRollback ? std::to_string(settings.buffer_ticks).c_str() : "",
+                !methods::peer_to_peer(method) ? std::to_string(settings.buffer_ticks).c_str() : "",
                 method == methods::Method::kPrediction
                     ? std::to_string(settings.interpolation_ticks).c_str()
                     : "",
-                method == methods::Method::kRollback ? std::to_string(settings.input_delay_ticks).c_str()
+                methods::peer_to_peer(method) ? std::to_string(settings.input_delay_ticks).c_str()
                                                      : "",
-                method == methods::Method::kRollback ? (settings.time_sync ? "on" : "off") : "",
+                methods::peer_to_peer(method) ? (settings.time_sync ? "on" : "off") : "",
                 matches, rounds, advantages.size(), holder_never_saw, peeker_never_saw,
                 ms(advantages, 0.1).c_str(), ms(advantages, 0.5).c_str(), ms(advantages, 0.9).c_str(),
                 ms(leads, 0.5).c_str(), ms(leads, 0.9).c_str(), ms(lags, 0.5).c_str(),
@@ -402,7 +412,7 @@ void play(const cli::Options& options, Columns columns) {
                         m.shots_rewound, rewind_median, rewind_max,
                         game.server_metrics(player).dropped_shots);
         }
-        if (columns == Columns::kAll || columns == Columns::kSpikes) {
+        if (columns == Columns::kAll || columns == Columns::kSpikes || columns == Columns::kAdaptive) {
             const methods::ServerMetrics& server = game.server_metrics(player);
             const auto [round_trip, round_trip_max] = median_and_max_ms(server.round_trips);
             std::vector<int> gaps = server.claim_gaps;
@@ -425,6 +435,23 @@ void play(const cli::Options& options, Columns columns) {
                         static_cast<long long>(network.spike_length.count() / 1000),
                         tick_ms(m.longest_freeze));
         }
+        if (columns == Columns::kAdaptive) {
+            const bool peers = methods::peer_to_peer(settings.method);
+            const bool adapts = settings.method == methods::Method::kAdaptive;
+            std::vector<int> own = m.own_delays;
+            const auto [own_median, own_max] = median_and_max_ms(own);
+            std::vector<double> glides = game.client_metrics(player).glide_offsets;
+            std::ranges::sort(glides);
+            const auto text = [](bool shown, int value) { return shown ? std::to_string(value) : std::string(); };
+            std::printf(",%s,%s,%s,%s,%.0f,%d,%s,%s",
+                        text(peers, settings.input_delay_ticks).c_str(),
+                        text(adapts, settings.guess_budget_ticks).c_str(),
+                        text(adapts, settings.smooth_ticks).c_str(),
+                        text(peers, peers ? game.peer(player).input_delay() : 0).c_str(), own_median,
+                        m.opponent_jumps,
+                        text(adapts, glides.empty() ? 0 : static_cast<int>(glides[(glides.size() - 1) / 2] + 0.5)).c_str(),
+                        text(adapts, glides.empty() ? 0 : static_cast<int>(glides.back() + 0.5)).c_str());
+        }
         std::printf("\n");
     }
 }
@@ -442,6 +469,7 @@ int main(int argc, char** argv) {
     const bool hits = mode == "--hits";
     const bool peek = mode == "--peek";
     const bool spikes = mode == "--spikes";
+    const bool adaptive = mode == "--adaptive";
     const bool trace = mode == "--trace";
     std::uint32_t trace_from = 0;
     std::uint32_t trace_to = 0;
@@ -450,14 +478,14 @@ int main(int argc, char** argv) {
         range_ok = arguments.size() >= 2 && parse_range(arguments[1], trace_from, trace_to);
         arguments = arguments.subspan(std::min<std::size_t>(arguments.size(), 2));
     }
-    if (grid || sweep || rules || trades || hits || peek || spikes) {
+    if (grid || sweep || rules || trades || hits || peek || spikes || adaptive) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
     if (!options || !range_ok) {
         std::fprintf(stderr,
                      "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits | --peek |\n"
-                     "                         --spikes | --trace <from>,<to>]\n"
+                     "                         --spikes | --adaptive | --trace <from>,<to>]\n"
                      "                        [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
@@ -477,7 +505,11 @@ int main(int argc, char** argv) {
                      "          0/0 to 200/200, prediction's buffer and interpolation, rollback's\n"
                      "          input delay, 5%% loss, seeds 1 to 8, one row per setting\n"
                      "  --spikes naive, prediction (present, rewind) and rollback at 150/150, with\n"
-                     "          losses in bursts and stalls, peek, crossing and walls, seeds 1 to 8\n%s",
+                     "          losses in bursts and stalls, peek, crossing and walls, seeds 1 to 8\n"
+                     "  --adaptive prediction (present, rewind), rollback with delays 0 to 3 and\n"
+                     "          adaptive with guess budgets 0 to 3 and smoothing 0, 3 and 6, at\n"
+                     "          30/30, 30/200, 200/30, 150/150 and 200/200, peek, crossing and\n"
+                     "          walls, 5%% loss, seeds 1 to 8\n%s",
                      cli::kUsage);
         return 2;
     }
@@ -505,7 +537,10 @@ int main(int argc, char** argv) {
                               : ",rtt_measured_ms,threshold_ms,shots_cover_refused,claims_too_old,"
                                 "claims_too_far,claims_blocked,trades,claim_gap_median_px,"
                                 "claim_gap_max_px,trade_window_ms",
-                spikes ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms" : "");
+                spikes     ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms"
+                : adaptive ? ",delay_ticks,guess_budget_ticks,smooth_ticks,delay_end_ticks,"
+                             "own_delay_median_ms,opp_jumps,glide_median_px,glide_max_px"
+                           : "");
     constexpr sim::Arena kDuelArenas[] = {sim::Arena::kPeek, sim::Arena::kCrossing,
                                           sim::Arena::kWalls};
     // One cell of --rules or --trades: 5% loss for both players.
@@ -584,6 +619,44 @@ int main(int argc, char** argv) {
                             }
                         }
                         play(cell, Columns::kSpikes);
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    if (adaptive) {
+        struct Setting {
+            methods::Method method;
+            methods::HitRule rule;
+            int delay;
+            int budget;
+            int smooth;
+        };
+        std::vector<Setting> settings{
+            {methods::Method::kPrediction, methods::HitRule::kPresent, 2, 2, 0},
+            {methods::Method::kPrediction, methods::HitRule::kRewind, 2, 2, 0}};
+        for (int delay = 0; delay <= 3; ++delay) {
+            settings.push_back({methods::Method::kRollback, methods::HitRule::kPresent, delay, 2, 0});
+        }
+        for (int budget = 0; budget <= 3; ++budget) {
+            for (const int smooth : {0, 3, 6}) {
+                settings.push_back({methods::Method::kAdaptive, methods::HitRule::kPresent, 2, budget, smooth});
+            }
+        }
+        constexpr std::array<int, 2> kRoundTrips[] = {
+            {30, 30}, {30, 200}, {200, 30}, {150, 150}, {200, 200}};
+        for (const sim::Arena arena : kDuelArenas) {
+            for (const auto& pair : kRoundTrips) {
+                for (const Setting& setting : settings) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = cell_of(setting.method, arena, pair, seed);
+                        cell.settings.hit_rule = setting.rule;
+                        cell.settings.rewind_limit_ticks = 1'000 * sim::kTicksPerSecond / 1000;
+                        cell.settings.input_delay_ticks = setting.delay;
+                        cell.settings.guess_budget_ticks = setting.budget;
+                        cell.settings.smooth_ticks = setting.smooth;
+                        play(cell, Columns::kAdaptive);
                     }
                 }
             }
