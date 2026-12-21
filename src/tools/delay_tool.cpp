@@ -38,6 +38,13 @@
 // measured in it. --route-trace plays the same with seed 1 and random bots
 // only, by second.
 //
+// With --budget, plays rollback at round trips of 100, 150 and 250 ms (5%
+// loss, the grid's network), seeds 1 to 8, both kinds of bots, with the input
+// delay and rollback limit of the grid (2 and 8), lower limits (6 to 2) or
+// more delay (3 to 6). Its rows add the frames the peers played (both
+// together) and how many of them went back 1 to 8 ticks: with a heavier game,
+// what each frame costs (step 19).
+//
 // --timing <file> also writes how long each machine worked per tick, as CSV.
 // Those times change from one run to the next; the main CSV does not.
 //
@@ -55,6 +62,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bots/aimer.hpp"
@@ -232,12 +240,21 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
     }
 }
 
+// A clock that never moves: the session then records, for each frame of a
+// peer, how many ticks it played again, and no time at all.
+std::int64_t no_nanoseconds() { return 0; }
+
+// --budget: the deepest rollback counted, the grid's limit.
+constexpr int kBudgetDepths = 8;
+
 void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
           bool network_columns = false, bool adaptive_columns = false,
-          bool history_columns = false) {
+          bool history_columns = false, bool budget_columns = false) {
     methods::Session game(options.conditions[0], options.seed, options.settings);
     if (timing != nullptr) {
         game.time_work(steady_nanoseconds);
+    } else if (budget_columns) {
+        game.time_work(no_nanoseconds);
     }
     bots::RandomInputs random_bots(kBotSeed);
     bots::Aimer aimers(kBotSeed);
@@ -391,6 +408,22 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
             static_cast<double>(match_ticks) / sim::kTicksPerSecond * sim::kPlayerCount;
         std::printf(",%d,%.1f,%.1f", settings.input_history_ticks,
                     static_cast<double>(up_wire) / seconds, static_cast<double>(down_wire) / seconds);
+    }
+    if (budget_columns) {
+        // Both peers. The limit of every --budget setting is at most
+        // kBudgetDepths, so no frame goes back further.
+        std::array<long long, kBudgetDepths + 1> back{};
+        long long frames = 0;
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            for (const methods::WorkSample& sample : game.work(player)) {
+                ++frames;
+                ++back[static_cast<std::size_t>(std::min(sample.replayed_ticks, kBudgetDepths))];
+            }
+        }
+        std::printf(",%lld", frames);
+        for (int back_ticks = 1; back_ticks <= kBudgetDepths; ++back_ticks) {
+            std::printf(",%lld", back[static_cast<std::size_t>(back_ticks)]);
+        }
     }
     std::printf("\n");
     if (timing != nullptr) {
@@ -611,6 +644,7 @@ int main(int argc, char** argv) {
     bool histories = false;
     bool routes = false;
     bool route_trace = false;
+    bool budget = false;
     bool aim = false;
     const char* timing_path = nullptr;
     bool ok = true;
@@ -632,6 +666,8 @@ int main(int argc, char** argv) {
             routes = true;
         } else if (flag == "--route-trace") {
             route_trace = true;
+        } else if (flag == "--budget") {
+            budget = true;
         } else if (flag == "--aim") {
             aim = true;
         } else if (flag == "--timing") {
@@ -649,12 +685,13 @@ int main(int argc, char** argv) {
     const auto options = cli::parse_options(arguments);
     if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) +
                 (bandwidth ? 1 : 0) + (histories ? 1 : 0) + (routes ? 1 : 0) +
-                (route_trace ? 1 : 0) > 1 ||
+                (route_trace ? 1 : 0) + (budget ? 1 : 0) > 1 ||
         ((bandwidth || routes || route_trace) && timing_path != nullptr) ||
         !cli::same_network(*options)) {
         std::fprintf(stderr,
                      "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive | --bandwidth |\n"
-                     "       --histories | --routes | --route-trace] [--aim] [--timing <file>]\n"
+                     "       --histories | --routes | --route-trace | --budget] [--aim]\n"
+                     "       [--timing <file>]\n"
                      "       [options]\n"
                      "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
@@ -673,6 +710,9 @@ int main(int argc, char** argv) {
                      "            trip going from 50 to 200 ms at 20 s and back, seeds 1 to 8,\n"
                      "            both kinds of bots, by 5 s of match (not with --timing)\n"
                      "  --route-trace  the same, seed 1 and random bots, by second\n"
+                     "  --budget  rollback at 100, 150 and 250 ms, 5%% loss, with lower limits or\n"
+                     "            more input delay, seeds 1 to 8, both kinds of bots, and the\n"
+                     "            frames that went back 1 to 8 ticks\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
@@ -731,6 +771,8 @@ int main(int argc, char** argv) {
                 : spikes   ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms"
                 : adaptive ? ",guess_budget_ticks,smooth_ticks,delay_end_ticks,delay_changes,"
                              "round_trip_median_ticks,glided_ticks,glide_median_px,glide_max_px"
+                : budget   ? ",frames,frames_back_1,frames_back_2,frames_back_3,frames_back_4,"
+                             "frames_back_5,frames_back_6,frames_back_7,frames_back_8"
                            : "");
     if (grid) {
         constexpr methods::Method kMethods[] = {methods::Method::kNaive,
@@ -814,6 +856,29 @@ int main(int argc, char** argv) {
                         }
                         cell.seed = seed;
                         play(cell, aiming, timing, false, true);
+                    }
+                }
+            }
+        }
+    } else if (budget) {
+        // (input delay, rollback limit): the grid's, lower limits, more delay.
+        constexpr std::pair<int, int> kBudgetSettings[] = {
+            {2, 8}, {2, 6}, {2, 5}, {2, 4}, {2, 3}, {2, 2}, {3, 8}, {4, 8}, {5, 8}, {6, 8}};
+        constexpr int kBudgetRoundTrips[] = {100, 150, 250};
+        for (const auto& [delay, limit] : kBudgetSettings) {
+            for (const int rtt : kBudgetRoundTrips) {
+                for (const bool aiming : {false, true}) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = *options;
+                        cell.settings.method = methods::Method::kRollback;
+                        cell.settings.input_delay_ticks = delay;
+                        cell.settings.rollback_limit = limit;
+                        for (net::Conditions& c : cell.conditions) {
+                            c.loss_percent = 5;
+                            c.latency = std::chrono::microseconds(rtt * 500);
+                        }
+                        cell.seed = seed;
+                        play(cell, aiming, timing, false, false, false, true);
                     }
                 }
             }

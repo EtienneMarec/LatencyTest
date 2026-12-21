@@ -56,7 +56,10 @@ docs/media/step18-routes.png; scripts/route_table.py prints the tables.
 Step 19: measures a tick and a rollback of each depth with 0 to 4,096 bodies
 beside the game into docs/data/step19-cost.csv (times, which change from run
 to run), and draws docs/media/step19-crowd.png from it and the step 7 grid's
-replay counts; scripts/crowd_table.py prints the tables.
+replay counts; scripts/crowd_table.py prints the tables. Then plays rollback
+at 100, 150 and 250 ms with lower rollback limits or more input delay into
+docs/data/step19-budget.csv (the same bytes every run);
+scripts/budget_table.py prints the tables.
 """
 
 import argparse
@@ -93,6 +96,7 @@ HISTORY = DATA / "step17-history.csv"
 ROUTES = DATA / "step18-routes.csv"
 ROUTE_TRACE = DATA / "step18-trace.csv"
 CROWD_COST = DATA / "step19-cost.csv"
+BUDGET = DATA / "step19-budget.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -148,6 +152,7 @@ def measure():
     run([TOOLS / "latency_delay_tool.exe", "--routes"], ROUTES)
     run([TOOLS / "latency_delay_tool.exe", "--route-trace"], ROUTE_TRACE)
     run([TOOLS / "latency_bench.exe", "--crowd"], CROWD_COST)
+    run([TOOLS / "latency_delay_tool.exe", "--budget"], BUDGET)
 
 
 def read(path):
