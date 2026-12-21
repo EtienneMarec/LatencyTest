@@ -3172,3 +3172,75 @@ bodies; not a CSV, task 19.2 measures it properly):
 Doubling the crowd multiplies the cost by 4, as it should. A rollback of 8
 ticks costs about 8 ticks: copying a world is small next to playing it. From
 about 2,000 bodies, going back 8 ticks no longer fits in a 16.7 ms frame.
+
+## 2026-12-21: step 19, task 19.2: when a heavier game runs out of frame
+
+**What was measured.** `latency_bench --crowd` times, for 0 to 4,096 bodies
+beside the game, a tick (play it and save the world) and a rollback of each
+depth from 1 to 16 (restore a world, then play and save every tick again),
+with `bench::Rollback` (task 19.1). Each crowd plays 600 ticks of random
+bots (240 from 1,280 bodies) and measures every depth once every 30 ticks
+(20 times in a row up to 256 bodies, for the clock's resolution). At the end
+the world must equal the world played straight, or the tool fails: it never
+did. About 30 s; docs/data/step19-cost.csv, times that change at every run.
+
+**What a frame costs is computed, not timed in a match.** A simulated match
+does not depend on how long the computer takes: with the crowd, the same
+match plays the same frames, and each frame's work is a tick plus, if it
+went back d ticks, a rollback of depth d. The step 7 grid's rollback matches
+(input delay 2, limit 8, both peers, 8 seeds, random and aiming bots) already
+count, in step7-timing.csv, how many frames played 0, 1, 2... ticks again.
+Those counts came out the same in six runs (checked on the file without its
+times); only the times change. `scripts/crowd_table.py` crosses the two. A
+frame that waits at the rollback limit is counted as a tick, which it is
+not: a little more work than there is.
+
+**The cost** (the committed run; three more runs were within 11% of it up to 3,072
+bodies, and 4,096 bodies varies more: 5.6 to 6.8 ms a tick):
+
+| bodies | tick | going back 8 | deepest rollback in 16.7 ms |
+|---|---|---|---|
+| 1,024 | 0.33 ms | 2.6 ms | 16 or more |
+| 1,536 | 0.70 ms | 5.7 ms | 16 or more |
+| 2,048 | 1.5 ms | 11 ms | 10 |
+| 2,560 | 2.1 ms | 16 ms | 6 |
+| 3,072 | 3.5 ms | 25 ms | 3 (4 in the other runs) |
+| 4,096 | 6.8 ms | 66 ms | 1 |
+
+**The frames** (5% loss, % of all frames above 16.7 ms):
+
+| round trip | rolled back | deepest | 2,048 | 2,560 | 3,072 | 4,096 |
+|---|---|---|---|---|---|---|
+| 50 ms | 0.58% | 3 | 0 | 0 | 0 | 0.04 |
+| 100 ms | 4.35% | 4 | 0 | 0 | 0.01 | 2.37 |
+| 150 ms | 4.31% | 6 | 0 | 0 | 0.57 | 4.31 |
+| 250 ms | 4.33% | 8 | 0 | 0.70 | 4.32 | 4.32 |
+
+- **Only frames that go back can run over**, and in these matches that is
+  about 4% of them from 100 ms: the random bots hold their keys 8 to 30
+  ticks, so most guesses are right. A game whose players change keys more
+  often would go back more often, and run over more often at the same cost.
+- **What decides is the deepest rollback the round trip needs against the
+  deepest that fits.** A round trip of 250 ms goes back up to 8 ticks (the
+  limit): frames start to run over from about 2,500 bodies, a tick of about
+  2 ms. At 150 ms (up to 6 ticks) from about 3,000 bodies, 3 to 3.5 ms. At 100 ms
+  (up to 4) only at 4,096, 7 ms. At the crowd where the deepest that fits
+  falls below the median depth, nearly every frame that goes back runs over
+  (250 ms, 3,072 bodies: 4.32% of 4.33%).
+- **Rule of thumb from these numbers:** a frame that goes back d ticks plays
+  d + 1 ticks, so a tick must cost at most 16.7 ms / (d + 1): 1.9 ms for the
+  8 ticks of 250 ms, 2.4 ms for the 6 of 150 ms. Copying the world is small
+  next to playing it: going back 8 ticks costs 8 ticks, within the noise.
+- **The machine matters as much as the game.** This PC's processor has fast
+  and slow cores. Pinned to a slow core, a tick costs 3.7 ms at 2,048 bodies
+  instead of 1.4 to 1.6 ms (the first timing of task 19.1, 3.5 ms, had run
+  on a slow core). The crowd where frames run over moves down by about the
+  square root of that factor, 1.5: what fits on one machine runs over on
+  another.
+
+**Checked:** four builds without a warning, ctest 4/4; `measure.py` (now
+with `--crowd`): every older CSV has the same content as before.
+
+The chart, docs/media/step19-crowd.png: the deepest rollback that fits
+against the crowd, with the deepest each round trip needs, and the share of
+frames that run over.

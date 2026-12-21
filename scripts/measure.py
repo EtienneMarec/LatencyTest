@@ -52,6 +52,11 @@ two route changes at 20 s, 50 to 200 ms and 200 to 50 ms, by 5 s of match,
 into docs/data/step18-routes.csv, and one match of each by second into
 docs/data/step18-trace.csv (the same bytes every run), and draws
 docs/media/step18-routes.png; scripts/route_table.py prints the tables.
+
+Step 19: measures a tick and a rollback of each depth with 0 to 4,096 bodies
+beside the game into docs/data/step19-cost.csv (times, which change from run
+to run), and draws docs/media/step19-crowd.png from it and the step 7 grid's
+replay counts; scripts/crowd_table.py prints the tables.
 """
 
 import argparse
@@ -64,6 +69,10 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True  # no __pycache__ in scripts/
+sys.path.insert(0, str(ROOT / "scripts"))
+import crowd_table  # noqa: E402  (the frame budget, shared with the tables)
+
 DATA = ROOT / "docs" / "data"
 MEDIA = ROOT / "docs" / "media"
 TOOLS = ROOT / "build" / "msvc" / "src" / "tools" / "Release"
@@ -83,6 +92,7 @@ BANDWIDTH = DATA / "step17-bandwidth.csv"
 HISTORY = DATA / "step17-history.csv"
 ROUTES = DATA / "step18-routes.csv"
 ROUTE_TRACE = DATA / "step18-trace.csv"
+CROWD_COST = DATA / "step19-cost.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -137,6 +147,7 @@ def measure():
     run([TOOLS / "latency_delay_tool.exe", "--histories"], HISTORY)
     run([TOOLS / "latency_delay_tool.exe", "--routes"], ROUTES)
     run([TOOLS / "latency_delay_tool.exe", "--route-trace"], ROUTE_TRACE)
+    run([TOOLS / "latency_bench.exe", "--crowd"], CROWD_COST)
 
 
 def read(path):
@@ -289,6 +300,7 @@ def plot():
     plot_adaptive(plt)
     plot_bandwidth(plt)
     plot_routes(plt)
+    plot_crowd(plt)
     for name, _, _, title in TRACES:
         run([sys.executable, ROOT / "scripts" / "timeline.py", DATA / f"step15-{name}.csv",
              MEDIA / f"step15-{name}.png", "--title", title, "--rtt", "30,200"])
@@ -811,6 +823,63 @@ def plot_routes(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.06, 1, 0.95))
     path = MEDIA / "step18-routes.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+# Round trips of the step 7 grid that roll back, light to dark as they grow.
+CROWD_ROUND_TRIPS = [(50, "#a6e3d3"), (100, "#5cc9ac"), (150, "#00b894"), (250, "#00705a")]
+
+
+def plot_crowd(plt):
+    """With bodies beside the game: the deepest rollback that fits in a
+    frame, against the depths the grid's matches play again, and the share
+    of frames that run over."""
+    cost = crowd_table.read_cost(CROWD_COST)
+    frames = crowd_table.read_frames(5, TIMING)
+    crowds = sorted(cost)
+    figure, (left, right) = plt.subplots(1, 2, figsize=(14, 5.2))
+    left.step(crowds, [crowd_table.deepest_fit(cost, crowd) for crowd in crowds], where="post",
+              color=TEXT, linewidth=2, label="deepest rollback that fits in 16.7 ms")
+    for rtt, color in CROWD_ROUND_TRIPS:
+        counts = frames[rtt]
+        deepest = max(depth for depth, count in counts.items() if count > 0)
+        left.axhline(deepest, color=color, linewidth=1.6, linestyle=(0, (6, 3)))
+        left.annotate(f"{rtt} ms: up to {deepest}", (crowds[0], deepest), xytext=(4, 3),
+                      textcoords="offset points", fontsize=8.5, color=color)
+        right.plot(crowds, [crowd_table.over_budget(cost, crowd, counts) for crowd in crowds],
+                   color=color, linewidth=1.8, marker="o", markersize=3.5, label=f"{rtt} ms")
+    left.set_ylim(0, 17)
+    left.set_ylabel("ticks played again", fontsize=9.5, color=TEXT)
+    left.set_title("What fits in a frame, and what the matches play again", fontsize=10.5,
+                   color=TEXT)
+    left.legend(frameon=False, fontsize=8.5, loc="upper right")
+    right.set_ylabel("frames above 16.7 ms (%)", fontsize=9.5, color=TEXT)
+    right.set_title("Frames that run over, 5% loss", fontsize=10.5, color=TEXT)
+    right.legend(title="round trip", title_fontsize=8.5, frameon=False, fontsize=8.5,
+                 loc="upper left")
+    for ax in (left, right):
+        ax.set_xlabel("bodies beside the game", fontsize=8.5, color=TEXT_SECONDARY)
+        ax.set_xlim(0, crowds[-1] + 100)
+        style(ax)
+    figure.suptitle("A heavier game: rollback runs out of frame when a tick costs a few ms",
+                    x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("Cost: latency_bench --crowd, the game plus N bodies that bump into each other "
+            "(every pair checked, so the cost grows as N squared); a tick costs "
+            f"{cost[1024][0] / 1000:.2f} ms at 1,024 bodies and {cost[2048][0] / 1000:.2f} ms at "
+            "2,048, left to Windows to place; pinned to one of this PC's slow cores, it costs "
+            "about twice as much. One Release build, times change from run to run; 16 means 16 "
+            "or more, the deepest measured. Frames: the step 7 grid's rollback matches "
+            "(input delay 2, limit 8, both peers, 8 seeds, random and aiming bots, 5% loss); a "
+            "simulated match plays the same frames whatever the computer's speed, and a frame's "
+            "work is a tick plus the ticks it plays again. Only frames that roll back can run "
+            "over: about 4% of all frames from 100 ms. Data: docs/data/step19-cost.csv, "
+            "docs/data/step7-timing.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.08, 1, 0.95))
+    path = MEDIA / "step19-crowd.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")

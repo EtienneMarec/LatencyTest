@@ -143,6 +143,17 @@ build/msvc/src/tools/Release/latency_delay_tool.exe --route-trace > docs/data/st
 python scripts/route_table.py
 ```
 
+Measure a heavier game (step 19): `--crowd` times a tick and a rollback of each
+depth with 0 to 4,096 bodies beside the game, bumping into each other (about
+30 s; the times change at every run). The script crosses those costs with the
+ticks each frame of the step 7 grid's rollback matches played again, and prints
+how many frames would run over 16.7 ms (`--loss 0|1|5|10`, 5 by default):
+
+```
+build/msvc/src/tools/Release/latency_bench.exe --crowd > docs/data/step19-cost.csv
+python scripts/crowd_table.py
+```
+
 Remake every measure and chart of steps 7 and 10 (builds in Release first, about a minute;
 needs Python with matplotlib). `latency_bench` alone prints the cost of a
 rollback by depth:

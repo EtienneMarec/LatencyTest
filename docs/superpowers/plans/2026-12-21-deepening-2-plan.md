@@ -242,3 +242,9 @@ README's "A tiny game" limit updated with the measured budget. Then the docs.
   separate `bench::World` (src/bench, library `latency_crowd`) carries the
   game and N bodies bouncing off each other, with `bench::Rollback`. Five
   tests; a tick costs 0.85 ms at 1,024 bodies and 3.5 ms at 2,048.
+- Task 19.2: `latency_bench --crowd` (docs/data/step19-cost.csv, times),
+  scripts/crowd_table.py, docs/media/step19-crowd.png. The grid's replay
+  counts are the same at every run, so frames are computed from them, not
+  timed with a crowd. Frames start to run over from about 2,500 bodies at
+  250 ms (a tick of about 2 ms) and 3,000 at 150 ms; only frames that go
+  back can, about 4% of them in these matches.

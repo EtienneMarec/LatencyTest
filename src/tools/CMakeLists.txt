@@ -16,7 +16,7 @@ target_link_libraries(latency_peer PRIVATE
 
 add_executable(latency_bench bench_tool.cpp)
 target_link_libraries(latency_bench PRIVATE
-    latency_bots latency_methods latency_sim latency_warnings)
+    latency_bots latency_crowd latency_methods latency_sim latency_warnings)
 
 add_executable(latency_hit_tool hit_tool.cpp)
 target_link_libraries(latency_hit_tool PRIVATE

@@ -46,10 +46,10 @@ it shows.
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
   step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv,
-  step17-*.csv, step18-*.csv and their charts; step7-grid.csv, step10-rewind.csv,
-  step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv, step17-*.csv and
-  step18-*.csv must not change (the step 7 timing files do change: restore them unless times
-  are the point)
+  step17-*.csv, step18-*.csv, step19-cost.csv and their charts; step7-grid.csv,
+  step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv,
+  step17-*.csv and step18-*.csv must not change (the step 7 timing files and step19-cost.csv
+  do change: restore them unless times are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
 - Showcase: `python scripts/showcase_table.py` prints the README's summary table (four
@@ -67,6 +67,10 @@ it shows.
   `latency_delay_tool --routes` (by 5 s) and `--route-trace` (by second) play the step 18
   sweeps into docs/data/step18-routes.csv and step18-trace.csv (must not change);
   `python scripts/route_table.py` prints their tables
+- Heavier game (step 19): `latency_bench --crowd` times a tick and each rollback depth with
+  0 to 4,096 bodies beside the game (src/bench, benchmarks only) into
+  docs/data/step19-cost.csv (times: changes at every run); `python scripts/crowd_table.py
+  [--loss 5]` crosses it with the step 7 grid's replays per frame
 - Adaptive (step 16): `--method adaptive [--guess-budget 5] [--smooth 3]`, and
   `--adapt once|follow` (step 18); `latency_delay_tool --adaptive` and
   `latency_hit_tool --adaptive` play the step 16 sweeps into
