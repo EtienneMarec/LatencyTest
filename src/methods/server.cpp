@@ -26,6 +26,10 @@ void Server::receive(int player, const protocol::InputMessage& message) {
     }
     if (pace_ == Pace::kFollow) {
         queue.lead = std::min(queue.lead, newest - *queue.next);
+        if (newest > queue.newest) {
+            queue.newest = newest;
+            queue.hold_run = 0;  // The keys still come: the queue may wait for them.
+        }
     }
     // The round trip. Each state is measured once, from the first keys that
     // say it arrived: a copy or a late packet would measure it again, later,
@@ -66,7 +70,7 @@ sim::PlayerInput Server::take(int player) {
                 return inputs_[player];
             }
             if (found != queue.waiting.end()) {
-                queue.hold_run = 0;  // Kept at its most while the keys stay late.
+                queue.hold_run = 0;
             }
             if (queue.skip_wanted && found != queue.waiting.end() &&
                 found->second.input == queue.taken_input && !found->second.claim.hit &&

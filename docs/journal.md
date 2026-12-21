@@ -3493,3 +3493,33 @@ CSV files of docs/data that must not change, played again with
 `measure.py`'s commands (and `latency_hit_tool --grid`), have the same
 content. `measure.py` itself was not run: no chart or timing depends on this
 task.
+
+## 2026-12-21: step 20: the server's queue catches up with a large change
+
+The limit found in task 20.2 is fixed. A queue that had waited its 8 ticks
+could wait again only after a key played in time, which never comes when
+every key is still late. It may now wait again as soon as a newer key
+arrives (`Server::receive`), the rule prediction's client already had: the
+limit is on waits while nothing comes, a stall, and not on how late the
+stream is.
+
+**Test** (`tests/pace_test.cpp`), keys that all come 27 ticks later: before
+the fix, 8 waits and every one of the 301 late keys missing; after, 25 waits
+and 17 missing, those due while nothing came, then none.
+
+One match, `latency_delay_tool --method prediction --rtt 50 --rtt-change
+<ms>@20 --pace follow`, seed 1, keys missing for both players:
+
+| to | loss | before | after |
+|---|---:|---:|---:|
+| 200 ms | 0% | 0 | 0 |
+| 400 ms | 0% | 4 | 1 |
+| 500 ms | 0% | 4,778 | 7 |
+| 800 ms | 0% | not measured | 25 |
+| 500 ms | 5% | not measured | 8 |
+| 800 ms | 5% | not measured | 26 |
+
+Step 18's route changes (`--routes --pace follow`) give the same bytes as in
+task 20.2: they never needed more than 8 waits.
+
+**Checked:** four builds without a warning, ctest 4/4 (229 tests).

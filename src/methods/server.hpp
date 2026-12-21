@@ -74,8 +74,9 @@ enum ClaimRefusal : int {
 //   the whole stream is late, so the queue waits a tick (the previous keys
 //   are played again, and the key is played at the next tick) instead of
 //   replacing it. A key that is missing while later ones have arrived was
-//   lost, and is replaced as before. At most kMaxHoldRun ticks in a row,
-//   so that a stall does not leave the queue far behind.
+//   lost, and is replaced as before. At most kMaxHoldRun ticks in a row
+//   without a newer key, so that a stall does not leave the queue far
+//   behind, and a stream that is late for good is still caught up with.
 // - sooner, slowly: when every key received in kPaceCheckTicks has arrived
 //   more than buffer_ticks before its turn, two checks in a row, the queue
 //   skips one key: the first that repeats the previous one with no claim
@@ -125,7 +126,7 @@ public:
     // second at one per tick.
     static constexpr int kRoundTripSamples = 16;
     // Under Pace::kFollow: ticks between two looks at how early keys arrive,
-    // and the most ticks in a row a queue waits for late keys.
+    // and the most ticks in a row a queue waits without a newer key.
     static constexpr int kPaceCheckTicks = 30;
     static constexpr int kMaxHoldRun = 8;
 
@@ -163,13 +164,15 @@ private:
         // Under Pace::kFollow. The last input taken from the queue (not a
         // copy); the fewest ticks before its turn a newest key arrived since
         // the last look (kNoLead: none); looks in a row that found every key
-        // well ahead; whether a key is to be skipped; waits in a row.
+        // well ahead; whether a key is to be skipped; waits in a row without
+        // a newer key; the newest client tick received.
         sim::PlayerInput taken_input;
         std::int64_t lead = kNoLead;
         int ticks_since_look = 0;
         int ahead_looks = 0;
         bool skip_wanted = false;
         int hold_run = 0;
+        std::int64_t newest = 0;
     };
 
     // The input to play now, and moves to the next one.

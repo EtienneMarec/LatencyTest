@@ -183,6 +183,25 @@ TEST_CASE("a stall makes the queue wait at most kMaxHoldRun ticks in a row") {
     CHECK(std::ranges::is_sorted(follow.played));
 }
 
+TEST_CASE("the queue catches up with keys that all come much later") {
+    const std::vector<sim::PlayerInput> keys = held_keys(400, 5);
+    // More than the buffer and one run of waits can take.
+    const auto later = [](int t) { return std::optional<int>(t < 100 ? t : t + 27); };
+    CHECK(feed(methods::Pace::kOnce, keys, later).metrics.missing_inputs == 301);
+
+    const Fed follow = feed(methods::Pace::kFollow, keys, later);
+    // While nothing comes, 27 ticks: the buffer's 2, 8 waits, 17 keys
+    // replaced. Then 17 more waits while the late keys come, and none missing.
+    CHECK(follow.metrics.pace_holds == 25);
+    CHECK(follow.metrics.missing_inputs == 17);
+    CHECK(final_lag(follow) == 27);
+    CHECK(std::ranges::is_sorted(follow.played));
+    for (std::uint32_t t = 120; t <= 400; ++t) {
+        CAPTURE(t);
+        CHECK(played(follow, t));
+    }
+}
+
 namespace {
 
 // A perfect network whose round trip goes from `from` to `to` at 20 s.
