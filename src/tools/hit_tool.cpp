@@ -32,6 +32,14 @@
 // (kind "taken", player = target), with whether they were behind cover.
 // Rounds tie a shot to the hit it caused. Used to find a disputed shot.
 //
+// With --trace <from>,<to>, plays one match as --hits does and prints what
+// happened from tick `from` to tick `to`, one line each: every packet sent
+// (kind i: keys to the server, s: a state to a client, p: a peer's keys;
+// machines 0 and 1 the players, 2 the server; received empty if lost, two
+// ticks if copied), what each screen showed at each tick (the rounds its score
+// counts, whether it shows its player hidden from the other), and the shots
+// and hits taken of --hits in those ticks. scripts/timeline.py draws it.
+//
 // With --peek, measures the peeker's advantage in `peek`: in each round, the
 // tick the holder's screen first shows a clear line to the peeker, minus the
 // tick the peeker's screen first shows one to the holder. Its two halves: how
@@ -59,6 +67,7 @@
 // The bots draw their reaction times and aim errors from the match seed.
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <span>
@@ -150,6 +159,56 @@ void print_events(const cli::Options& options) {
     for (const Row& row : rows) {
         std::printf("%s\n", row.text.c_str());
     }
+}
+
+void print_trace(const cli::Options& options, std::uint32_t from, std::uint32_t to) {
+    methods::Session game(options.conditions, options.seed, duel_settings(options));
+    game.trace(from, to);
+    play_match(game, options.seed);
+    const auto within = [&](std::uint32_t tick) { return tick >= from && tick <= to; };
+    std::printf("event,player,from,to,kind,tick,received,first_tick,last_tick,rounds,hidden,"
+                "pressed_tick,seen,hit,behind_cover\n");
+    for (const methods::TracedPacket& packet : game.traced().packets) {
+        std::string received;
+        for (const std::uint32_t tick : packet.received_ticks) {
+            received += (received.empty() ? "" : ";") + std::to_string(tick);
+        }
+        std::printf("packet,,%d,%d,%c,%u,%s,%u,%u,,,,,,\n", packet.from, packet.to, packet.kind,
+                    packet.sent_tick, received.c_str(), packet.first_tick, packet.last_tick);
+    }
+    for (const methods::TracedScreen& screen : game.traced().screens) {
+        std::printf("screen,%d,,,,%u,,,,%d,%d,,,,\n", screen.player, screen.tick, screen.rounds,
+                    screen.hidden ? 1 : 0);
+    }
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const methods::PlayerMetrics& m = game.metrics(player);
+        for (const auto& shot : m.shot_events) {
+            if (within(shot.pressed_tick) || within(shot.judged_tick)) {
+                std::printf("shot,%d,,,,%u,,,,,,%u,%d,%d,\n", player, shot.judged_tick,
+                            shot.pressed_tick, shot.seen ? 1 : 0, shot.hit ? 1 : 0);
+            }
+        }
+        for (const auto& hit : m.hit_taken_events) {
+            if (within(hit.tick)) {
+                std::printf("taken,%d,,,,%u,,,,,,,,,%d\n", player, hit.tick,
+                            hit.behind_cover ? 1 : 0);
+            }
+        }
+    }
+}
+
+// "from,to": two ticks, from 1, the first no later than the second.
+bool parse_range(std::string_view text, std::uint32_t& from, std::uint32_t& to) {
+    const std::size_t comma = text.find(',');
+    if (comma == std::string_view::npos) {
+        return false;
+    }
+    const auto read = [](std::string_view part, std::uint32_t& value) {
+        const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), value);
+        return error == std::errc{} && end == part.data() + part.size();
+    };
+    return read(text.substr(0, comma), from) && read(text.substr(comma + 1), to) && from >= 1 &&
+           from <= to;
 }
 
 // The value at a share q of a sorted list (q = 0.5: the lower middle).
@@ -383,14 +442,22 @@ int main(int argc, char** argv) {
     const bool hits = mode == "--hits";
     const bool peek = mode == "--peek";
     const bool spikes = mode == "--spikes";
+    const bool trace = mode == "--trace";
+    std::uint32_t trace_from = 0;
+    std::uint32_t trace_to = 0;
+    bool range_ok = true;
+    if (trace) {
+        range_ok = arguments.size() >= 2 && parse_range(arguments[1], trace_from, trace_to);
+        arguments = arguments.subspan(std::min<std::size_t>(arguments.size(), 2));
+    }
     if (grid || sweep || rules || trades || hits || peek || spikes) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
-    if (!options) {
+    if (!options || !range_ok) {
         std::fprintf(stderr,
                      "usage: latency_hit_tool [--grid | --sweep | --rules | --trades | --hits | --peek |\n"
-                     "                         --spikes]\n"
+                     "                         --spikes | --trace <from>,<to>]\n"
                      "                        [options]\n"
                      "  always with instant shots (--weapon is ignored)\n"
                      "  --grid  every method, the arenas peek, crossing and walls, five round\n"
@@ -404,6 +471,8 @@ int main(int argc, char** argv) {
                      "  --trades claim with trade windows from 0 to 800 ms, 30/200 both ways\n"
                      "          round, peek, crossing and walls, 5%% loss, seeds 1 to 8\n"
                      "  --hits  one match: its shots and hits taken, one line each\n"
+                     "  --trace one match, from tick <from> to tick <to>: every packet sent and\n"
+                     "          when it arrived, what each screen showed, the shots and hits taken\n"
                      "  --peek  the peeker's advantage in peek: every method, round trips from\n"
                      "          0/0 to 200/200, prediction's buffer and interpolation, rollback's\n"
                      "          input delay, 5%% loss, seeds 1 to 8, one row per setting\n"
@@ -414,6 +483,10 @@ int main(int argc, char** argv) {
     }
     if (hits) {
         print_events(*options);
+        return 0;
+    }
+    if (trace) {
+        print_trace(*options, trace_from, trace_to);
         return 0;
     }
     if (peek) {
