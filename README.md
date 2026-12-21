@@ -100,9 +100,6 @@ peeker's advantage and the reading notes against the measures are in
   different networks.
 - **A heavier state:** how deep a rollback can go in 16 ms once a tick costs
   more than two circles.
-- **Smoothing in duels:** whether the next correction, arriving before the
-  glide ends, explains the rest of what smoothing removes (likely, not
-  measured; [journal](docs/journal.md#2026-12-21-why-smoothing-adds-jumps-with-random-bots-and-removes-them-in-duels)).
 
 ## Build and run
 

@@ -2681,3 +2681,45 @@ players start where they do in the open arena; in peek and crossing they do
 not, so every match there counts one opponent jump per screen at its first
 frame. One jump in about 3,700 frames, in every setting alike; left as it is
 (fixing it would change the step 9 to 16 duel data).
+
+## 2026-12-21: second deepening, task A2: smoothing in duels, answered
+
+The replay of task A1, on the same games (adaptive, 150 ms, 5% loss, seeds 1
+to 8, smoothing 3), with two variants of the glide's rule. Both leave
+unsmoothed the corrections that arrive while a glide runs:
+
+- **No restart**: a glide always runs its 3 frames; a correction during it
+  moves the game under it, shown as it is.
+- **First of a run**: only a correction 3 frames or more after the last one
+  may start a glide.
+
+Opponent jumps per screen:
+
+| | Rule | No restart | First of a run | No smoothing |
+|---|---|---|---|---|
+| Random bots, delay 0 | 283 | 283 | 283 | 150 |
+| Duels, delay 0 | 54 | 149 | 199 | 308 |
+| Random bots, delay 3 | 112 | 112 | 112 | 118 |
+| Duels, delay 3 | 0.9 | 11.5 | 239 | 272 |
+
+**Answer.** With random bots no correction arrives during a glide (they are
+about 20 frames apart): the variants change nothing. In duels most of what
+smoothing removes comes from corrections that arrive during a glide and
+restart it, so that the screen glides through a whole run of corrections.
+Of the 255 jumps smoothing removes at delay 0, showing those corrections as
+they are brings back 96 (no restart) to 145 (first of a run); of 271 at
+delay 3, 11 to 238. The rest (110 at delay 0, with first of a run) are the
+first corrections of runs, which the glide hides because the opponent comes
+back towards where it was shown (60% of the large ones, earlier entry). The
+guess of "why smoothing adds jumps..." holds, as the larger part.
+
+**What was wrong before.** That entry compared jumps per correction (2.43
+with random bots, 0.55 in duels where the opponent moves away) and predicted
+one kind of bots from the other with those rates, which failed. In duels the
+next correction comes one frame later, so a glide's jumps are counted under
+several corrections, and that rate cannot go much above 1: it measured the
+spacing, not the glide. Totals over the same games, rule against variants,
+are the test that holds.
+
+The README's "Smoothing in duels" next step is removed. No change to the
+game, the methods or the data; the log and the replay were not committed.
