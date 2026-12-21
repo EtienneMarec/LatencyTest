@@ -38,8 +38,11 @@ At 150 ms and 5% loss, random bots, means of 8 matches
 Prediction makes your own circle instant and the opponent smooth, and shows
 the opponent 245 ms in the past. Rollback shows the opponent three times
 sooner, at the price of about 300 visible jumps a match, when a guess of
-their keys was wrong; adaptive spreads those jumps over 3 frames and drops
-the input delay to 0 when the ping allows it. Naive is late on everything.
+their keys was wrong; adaptive spreads those jumps over 3 frames (with these
+bots, which turn sharply, one jump becomes up to three smaller ones; in duels
+it removes most of them, [why](docs/journal.md#2026-12-21-why-smoothing-adds-jumps-with-random-bots-and-removes-them-in-duels))
+and drops the input delay to 0 when the ping allows it. Naive is late on
+everything.
 
 ![Delay between a key press and the screen, at 5% loss](docs/media/step7-delay-target.png)
 

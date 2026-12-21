@@ -2505,3 +2505,55 @@ the opponent's keys, not from losses.
 `measure.py` now also draws docs/media/step7-delay-target.png, the same
 chart at 5% loss only, which the README shows with those numbers; the four
 panels stay linked. Redrawing left every other chart byte for byte the same.
+
+## 2026-12-21: why smoothing adds jumps with random bots and removes them in duels
+
+A question left open by step 8 (task 1): at 150 ms, adaptive's smoothing
+over 3 ticks takes the opponent jumps from 300 to 566 a match with random
+bots, but from 308 to 54 per player in duels (step 16, delay 0). **The rule
+is the same; the corrections are not.**
+
+**Measured.** A temporary log (not committed) in `RollbackPeer::compose`
+wrote, at every frame, where the opponent is in the game and where the
+screen shows it. Counting the jumps from it as `Session::measure_screen`
+does (more than 2 steps in a frame) gives back the CSVs: 907 and 921 for
+one duel, 559 for one random-bot match (560 in the CSV). Then adaptive at
+150 ms, 5% loss, seeds 1 to 8, delay 0 (budget 6) and 3 (budget 2),
+smoothing 0 and 3: random bots, and duels in the three arenas at 150/150.
+Per screen, delay 0:
+
+| | Random bots | Duellists |
+|---|---|---|
+| Corrections | 180 | 1,492 |
+| Frames between two corrections (median) | 20 | 1 |
+| Corrections of 2 steps or less (never a jump) | 17% | 79% |
+| After one of 3 steps or more, the opponent's next move: away from where it was shown / back towards it / stands | 77% / 0% / 23% | 30% / 60% / 6% |
+| Jumps without smoothing / with | 149 / 282 | 308 / 53 |
+
+**How the glide counts.** A correction of g steps glides over 3 frames:
+each frame the shown circle moves g/3 towards the game, plus the
+opponent's own step. Without smoothing it is one jump if g is above 2
+steps.
+
+- Random bots keep their keys about 20 ticks, then turn: one large
+  correction (77% above 4 steps at delay 0), and the opponent runs on the
+  new way, the same way as the glide. Each glide frame then moves its own
+  step plus g/3: above 2 steps from g = 3, so one jump becomes up to three
+  (2.43 a correction, against 1). More jumps, each smaller (27 to 13 px).
+- Duellists steer to waypoints and aim tick by tick: their keys change
+  almost every tick, by a little. Most corrections are under 2 steps, they
+  follow each other frame after frame, and after a larger one the opponent
+  mostly comes back towards where it was shown (it was wobbling). The glide
+  restarts from the shown place and averages the wobble out.
+
+**Not fully proven.** Predicting one kind's smoothed jumps from the other
+kind's jumps per class of correction fails (random: 64 predicted, 282
+counted; duels: 271 predicted, 53 counted): even where the opponent moves
+away, a smoothed correction gives 2.43 jumps with random bots and 0.55 in
+duels. The one difference found between them is that in duels the next
+correction comes before the glide ends (96% within 3 frames), so no glide
+runs its course; that this is what removes the rest is likely, not
+measured. At delay 3 the same split shows more sharply: random 118 to 112
+jumps a screen, duels 272 to 0.
+
+No change to the game, the methods or the data.
