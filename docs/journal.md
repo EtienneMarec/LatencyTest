@@ -2406,7 +2406,7 @@ adaptive's delay during the match.
 The README now presents the project in one page: the question and the four
 methods, the still of the step 8 video, the table of task 1 and the delay
 chart, hit registration cut to its main table and finding, the limits, what
-to do next, and how to build. It went from 276 lines to 123.
+to do next, and how to build. It went from 276 lines to 113.
 
 What it held moved, unchanged apart from the paths of links:
 
@@ -2426,3 +2426,18 @@ The limits and the next steps are Claude's draft, for the user to reword:
 one machine, bots instead of people, a tiny game, a simulated network; then
 playing by hand, two machines on different networks, a heavier state for
 rollback, and whether adaptive loses keys when it lowers its delay (task 2).
+
+## 2026-12-21: step 8 done
+
+Step 8 of the original plan, the showcase, is done, after steps 9 to 16:
+a one-page README with the table of the four methods at the target
+conditions (task 1), a 30-second video of the four methods with aiming bots
+(task 2), and the step table and every command in `docs/steps.md` and
+`docs/usage.md` (task 3). The original plan's third item, a CV line with a
+measured number, is left to the user. `CLAUDE.md` now says where new
+commands and steps go.
+
+Left open: whether adaptive loses keys when it lowers its input delay in
+the middle of a match (task 2, a guess), the `delay 2` shown under adaptive
+in the window, and why smoothing raises the count of jumps with random bots
+but lowers it in duels (task 1).

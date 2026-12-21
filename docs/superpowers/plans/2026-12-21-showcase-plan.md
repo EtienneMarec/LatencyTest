@@ -89,3 +89,9 @@ in one of the three files.
 Step 8's row in `docs/steps.md`; a journal entry for step 8 (what was made and
 how); `CLAUDE.md` (the README is short, commands live in `docs/usage.md`);
 the relay handoff.
+
+## Done
+
+All four tasks on 2026-12-21: 3d2ccdd (this plan), 959b5c1 (task 1),
+f0f6bad and 03ac535 (task 2), dfe26a5 (task 3), then task 4. The journal
+entries "step 8, task 1" to "step 8 done" tell what was checked.
