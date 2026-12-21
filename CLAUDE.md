@@ -29,9 +29,10 @@ Target conditions: 150 ms round trip, 5% packet loss.
   Keep it so: the luck of packet N must not depend on the settings.
 
 ## Commands
-The README is one page; every command is in docs/usage.md and every step with its proof in
-docs/steps.md. A new command or step goes there, and in the README only if it is among the few
-it shows.
+The README shows every part of the project, one short illustrated section each; every command
+is in docs/usage.md and every step with its proof in docs/steps.md. A new command or step goes
+there, and in the README only if it adds a part or changes a number it shows. Plans are in
+docs/plans.
 - Configure: `cmake --preset msvc` (or `clang-cl`)
 - Build: `cmake --build --preset msvc-debug` (or `msvc-release`, `clang-cl-debug`, `clang-cl-release`)
 - Test: `ctest --preset msvc-debug` (same names); all four must pass

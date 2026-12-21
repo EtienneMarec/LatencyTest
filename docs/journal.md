@@ -697,8 +697,8 @@ python scripts/measure.py
 
 ## 2026-12-19: step 9, hit registration with the rule `present`
 
-Design: [hit registration](superpowers/specs/2026-12-18-hit-registration-design.md),
-plan: [step 9](superpowers/plans/2026-12-18-hit-registration-plan.md).
+Design: [hit registration](plans/2026-12-18-hit-registration-design.md),
+plan: [step 9](plans/2026-12-18-hit-registration-plan.md).
 
 **What was built.**
 - Rules chosen before the match and kept in the state: a weapon (slow bullets,
@@ -864,7 +864,7 @@ python scripts/hit_table.py
 
 ## 2026-12-19: step 10, the rule `rewind`
 
-Plan: [step 10](superpowers/plans/2026-12-18-hit-registration-plan.md).
+Plan: [step 10](plans/2026-12-18-hit-registration-plan.md).
 
 **What was built.**
 - Every input sent to the server carries `view_tick`: the server tick of the
@@ -974,7 +974,7 @@ python scripts/measure.py
 
 ## 2026-12-19: correction, prediction shot at an opponent from another round
 
-Found in step 11, task 1 ([plan](superpowers/plans/2026-12-18-hit-registration-plan.md)),
+Found in step 11, task 1 ([plan](plans/2026-12-18-hit-registration-plan.md)),
 while explaining the step 10 entry's "not explained": in `peek`, the 200 ms
 player's seen hits refused went from 0% under `present` to 7% under `rewind`.
 
@@ -1320,7 +1320,7 @@ hashes on both processes.
 
 ## 2026-12-20: step 11, the rules `claim`, `threshold` and `per_shot`, compared
 
-Plan: [step 11](superpowers/plans/2026-12-18-hit-registration-plan.md). Each
+Plan: [step 11](plans/2026-12-18-hit-registration-plan.md). Each
 task has its own entry above: the 7% in `peek` (a client bug, fixed), the
 rule `claim` and its trade window, the measured round trips and the rule
 `threshold`, the rule `per_shot`, the table.
@@ -1475,7 +1475,7 @@ python scripts/rule_table.py --pair 100,200
 
 ## 2026-12-20: step 12, task 1: the list of disputed hits
 
-Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+Plan: [step 12](plans/2026-12-18-hit-registration-plan.md).
 
 **What was added.** `PlayerMetrics` keeps, besides its counters, one event
 per judged shot that was seen on target or hit (when pressed, when played,
@@ -1503,7 +1503,7 @@ latency_hit_tool --hits --method prediction --arena crossing --rtt 30,200 --loss
 
 ## 2026-12-20: step 12, task 2: the window plays duels
 
-Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+Plan: [step 12](plans/2026-12-18-hit-registration-plan.md).
 
 **What was added.** `latency_app --duel`: both players are the duelist bots of
 `latency_hit_tool`, drawn from the match seed, with instant shots, so the
@@ -1549,7 +1549,7 @@ latency_app --duel --frames duel-rewind-2 --from 290 --ticks 2 --method predicti
 
 ## 2026-12-20: step 12, task 3: one shot under two rules
 
-Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+Plan: [step 12](plans/2026-12-18-hit-registration-plan.md).
 
 **What was made.** [`media/step12-disputed.mp4`](media/step12-disputed.mp4):
 the duel of task 1 (crossing, 30/200 ms, 5% loss, seed 1), ticks 90 to 210,
@@ -1584,7 +1584,7 @@ ffmpeg -framerate 15 -start_number 90 -i present/frame_%05d.png -framerate 15 -s
 
 ## 2026-12-20: step 12, task 4: the research notes against the measures
 
-Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md).
+Plan: [step 12](plans/2026-12-18-hit-registration-plan.md).
 
 **What was written.** [`research/hit-registration.md`](research/hit-registration.md)
 has a new section, "What the measures showed": for each claim from a game or
@@ -1628,7 +1628,7 @@ the ones gathered on 2026-12-18, with their stated caveats.
 
 ## 2026-12-20: step 12, the write-up
 
-Plan: [step 12](superpowers/plans/2026-12-18-hit-registration-plan.md). Each
+Plan: [step 12](plans/2026-12-18-hit-registration-plan.md). Each
 task has its own entry above.
 
 **What was made.**
@@ -1662,7 +1662,7 @@ tick; the sources were not read again for task 4.
 
 ## 2026-12-20: step 13, task 1: the first sight of each round
 
-Plan: [step 13](superpowers/plans/2026-12-20-deepening-plan.md).
+Plan: [step 13](plans/2026-12-20-deepening-plan.md).
 
 **What was added.** In `peek` and `crossing`, `PlayerMetrics::sight_events`
 holds, per round, the first tick this player's screen showed a clear line
@@ -1696,7 +1696,7 @@ The CSVs of steps 7 to 11 are unchanged; all four builds pass their tests.
 
 ## 2026-12-20: step 13, task 2: the peeker's advantage in milliseconds
 
-Plan: [step 13](superpowers/plans/2026-12-20-deepening-plan.md).
+Plan: [step 13](plans/2026-12-20-deepening-plan.md).
 
 **What was added.** `latency_hit_tool --peek` plays `peek` and writes one row
 per method, settings and pair of round trips (the peeker's first), pooling
@@ -1778,7 +1778,7 @@ python scripts/peek_table.py
 
 ## 2026-12-20: step 13, the write-up
 
-Plan: [step 13](superpowers/plans/2026-12-20-deepening-plan.md). Tasks 1 and
+Plan: [step 13](plans/2026-12-20-deepening-plan.md). Tasks 1 and
 2 have their own entries above.
 
 **What was made.** Sight events per round and screen (task 1);
@@ -1795,7 +1795,7 @@ Why rollback's matches differ at 200/200 (task 2 entry).
 
 ## 2026-12-21: step 14, tasks 1 and 2: losses in bursts, and stalls
 
-Plan: [step 14](superpowers/plans/2026-12-20-deepening-plan.md).
+Plan: [step 14](plans/2026-12-20-deepening-plan.md).
 
 **What was added.** Two new network options, both off by default. They are
 per player, like the others.
@@ -1831,7 +1831,7 @@ read. The test now computes in µs.
 
 ## 2026-12-21: step 14, task 3: the sweep, and a rollback bug it found
 
-Plan: [step 14](superpowers/plans/2026-12-20-deepening-plan.md).
+Plan: [step 14](plans/2026-12-20-deepening-plan.md).
 
 **The new measure: the longest freeze.** For each screen: the most ticks in a
 row in which what it shows of the opponent came from no newer key. Counting
@@ -1965,7 +1965,7 @@ python scripts/spike_table.py
 
 ## 2026-12-21: step 14, task 4: one stall on video, and the write-up
 
-Plan: [step 14](superpowers/plans/2026-12-20-deepening-plan.md). Tasks 1 to 3
+Plan: [step 14](plans/2026-12-20-deepening-plan.md). Tasks 1 to 3
 have their own entries above.
 
 **Video.** [`media/step14-spike.mp4`](media/step14-spike.mp4), 5 s. It shows
@@ -2018,7 +2018,7 @@ stalls, so there was nothing to compare with them.
 
 ## 2026-12-21: step 15: a space-time diagram of one shot
 
-Plan: [step 15](superpowers/plans/2026-12-20-deepening-plan.md).
+Plan: [step 15](plans/2026-12-20-deepening-plan.md).
 
 **What was added.**
 
@@ -2112,7 +2112,7 @@ python scripts/measure.py --plots-only    # all three
 
 ## 2026-12-21: step 16: the adaptive method
 
-Plan: [step 16](superpowers/plans/2026-12-20-deepening-plan.md).
+Plan: [step 16](plans/2026-12-20-deepening-plan.md).
 
 **A fourth method, not a new rollback.** At the user's request, the two
 improvements of the plan make a method of their own, `--method adaptive`.
@@ -2304,7 +2304,7 @@ now set budget 2 and no smoothing themselves.
 ## 2026-12-21: step 8, task 1: the showcase numbers
 
 Step 8 (the showcase), postponed on 2026-12-18, is planned in
-`docs/superpowers/plans/2026-12-21-showcase-plan.md`: a one-page README, a
+`docs/plans/2026-12-21-showcase-plan.md`: a one-page README, a
 30-second video of the four methods, and the long step table and command
 reference moved to their own pages.
 
@@ -2637,7 +2637,7 @@ without losing keys"); the video is 1,800 frames, 30 s, 1284×940.
 ## 2026-12-21: step 8's open questions done
 
 The three questions step 8 left open are answered, plan
-`docs/superpowers/plans/2026-12-21-open-questions-plan.md`:
+`docs/plans/2026-12-21-open-questions-plan.md`:
 
 1. Smoothing adds jumps with random bots and removes them in duels because
    the corrections differ: rare, large turns the opponent runs on from,
@@ -2657,7 +2657,7 @@ person.
 
 ## 2026-12-21: second deepening, task A1: a replay of the glide
 
-Plan `docs/superpowers/plans/2026-12-21-deepening-2-plan.md`. To test why
+Plan `docs/plans/2026-12-21-deepening-2-plan.md`. To test why
 smoothing removes most jumps in duels, the glide is replayed outside the
 game, where its rule can be changed.
 
@@ -3613,3 +3613,29 @@ assertions add up to a full run's 1,102,257); the 20 CSV files that must not
 change, played again, have the same content. `measure.py` was changed but not
 run whole: its commands were played one by one and only the step 20 chart
 was drawn.
+
+## 2026-12-21: the README shows every part
+
+The README showed 2 images, for steps 7 and 8, and named the later parts in
+paragraphs. It now has one short section per part, each with its chart, its
+diagram or its video, a table of the code's folders, and says in its first
+lines what was found. Numbers are the ones already in [steps](steps.md) and in
+this journal; nothing was measured again for it.
+
+- **Previews.** GitHub does not play a linked `.mp4` in a page, so three videos
+  have a GIF that links to them, 20 images a second (15 for the disputed
+  shot):
+
+```
+ffmpeg -ss 4 -t 8 -i step8-methods.mp4 -vf "fps=20,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" step8-methods.gif
+ffmpeg -i step12-disputed.mp4 -vf "fps=15,scale=640:..." step12-disputed.gif
+ffmpeg -i step14-spike.mp4 -vf "fps=20,scale=960:..." step14-spike.gif
+```
+
+- **Two charts fixed** in `scripts/measure.py`: step 19's note covered the name
+  of its axis, step 18's legend covered its curves. Same data.
+- **Plans** moved from `docs/superpowers/` to `docs/plans/`.
+
+**Checked:** a fresh clone configures, builds and passes its tests;
+`measure.py` run whole, about 6 minutes: only the three files of times
+change (restored); every link between the Markdown files leads somewhere.
