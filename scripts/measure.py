@@ -33,6 +33,12 @@ with the rules present and rewind (ticks 135 to 160) and under rollback (its
 first hit, ticks 250 to 272), into docs/data/step15-*.csv (the same bytes every
 run), and draws each as a space-time diagram, docs/media/step15-*.png, with
 scripts/timeline.py.
+
+Step 16: plays prediction, rollback with fixed input delays and the adaptive
+method (guess budgets and smoothing), random bots and duels, into
+docs/data/step16-network.csv and docs/data/step16-duels.csv (the same bytes
+every run), and draws docs/media/step16-adaptive.png;
+scripts/adaptive_table.py prints the tables.
 """
 
 import argparse
@@ -58,6 +64,8 @@ TRADES = DATA / "step11-trades.csv"
 PEEK = DATA / "step13-peek.csv"
 SPIKE_NETWORK = DATA / "step14-network.csv"
 SPIKE_DUELS = DATA / "step14-duels.csv"
+ADAPTIVE_NETWORK = DATA / "step16-network.csv"
+ADAPTIVE_DUELS = DATA / "step16-duels.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -106,6 +114,8 @@ def measure():
     for name, ticks, method, _ in TRACES:
         run([TOOLS / "latency_hit_tool.exe", "--trace", ticks, *SHOT, *method],
             DATA / f"step15-{name}.csv")
+    run([TOOLS / "latency_delay_tool.exe", "--adaptive"], ADAPTIVE_NETWORK)
+    run([TOOLS / "latency_hit_tool.exe", "--adaptive"], ADAPTIVE_DUELS)
 
 
 def read(path):
@@ -246,6 +256,7 @@ def plot():
     plot_rewind(plt)
     plot_peek(plt)
     plot_spikes(plt)
+    plot_adaptive(plt)
     for name, _, _, title in TRACES:
         run([sys.executable, ROOT / "scripts" / "timeline.py", DATA / f"step15-{name}.csv",
              MEDIA / f"step15-{name}.png", "--title", title, "--rtt", "30,200"])
@@ -485,6 +496,106 @@ def plot_spikes(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.07, 1, 0.94))
     path = MEDIA / "step14-spikes.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+ADAPTIVE_COLOR = "#7b4fc9"
+
+
+def plot_adaptive(plt):
+    """Own key delay against what it buys: opponent jumps with random bots,
+    seen hits refused in duels. One point per setting, means of seeds 1 to 8."""
+    network = read(ADAPTIVE_NETWORK)
+    duels = read(ADAPTIVE_DUELS)
+
+    def pair(row):
+        trips = sorted((int(float(row["rtt_ms"])), int(float(row["opp_rtt_ms"]))))
+        return f"{trips[0]}/{trips[1]}"
+
+    def series(rows, x_of, y_of):
+        """Points per line: rollback by delay, adaptive by budget at smoothing
+        0 and 3, prediction alone."""
+        lines = {"prediction": [], "rollback": [], "adaptive s0": [], "adaptive s3": []}
+        keys = []
+        groups = defaultdict(list)
+        for row in rows:
+            method = row["method"]
+            if method == "prediction":
+                if row.get("hit_rule", "present") != "present":
+                    continue
+                key = ("prediction", 0)
+            elif method == "rollback":
+                key = ("rollback", int(row["delay_ticks"]))
+            elif row["smooth_ticks"] in ("0", "3"):
+                key = (f"adaptive s{row['smooth_ticks']}", int(row["guess_budget_ticks"]))
+            else:
+                continue
+            if key not in groups:
+                keys.append(key)
+            groups[key].append(row)
+        for key in keys:
+            lines[key[0]].append((x_of(groups[key]), y_of(groups[key]), key[1]))
+        return lines
+
+    def own_ms(rows, column):
+        return statistics.mean(float(row[column]) for row in rows)
+
+    styles = {
+        "prediction": dict(color=COLORS["prediction"], marker="o", linestyle="none",
+                           label="Prediction (present)"),
+        "rollback": dict(color=COLORS["rollback"], marker="o", label="Rollback, delay 0 to 3"),
+        "adaptive s0": dict(color=ADAPTIVE_COLOR, marker="s",
+                            label="Adaptive, guess budget (b) 0 to 3 and 6"),
+        "adaptive s3": dict(color=ADAPTIVE_COLOR, marker="s", linestyle="--",
+                            markerfacecolor="white", label="Adaptive, smoothed over 3 ticks"),
+    }
+    figure, panels = plt.subplots(2, 4, figsize=(15, 8.2))
+    rows_of_panels = [
+        ("Random bots: opponent jumps per match", [
+            (f"{rtt} ms round trip",
+             [row for row in network if int(float(row["rtt_ms"])) == rtt])
+            for rtt in (30, 100, 150, 200)],
+         lambda rows: own_ms(rows, "own_median_ms"),
+         lambda rows: statistics.mean(int(row["opp_jumps"]) for row in rows)),
+        ("Duels: seen hits refused (%)", [
+            (f"{key} ms", [row for row in duels if pair(row) == key])
+            for key in ("30/30", "30/200", "150/150", "200/200")],
+         lambda rows: own_ms(rows, "own_delay_median_ms"),
+         lambda rows: 100 * sum(int(row["seen_refused"]) for row in rows)
+         / sum(int(row["shots_seen_hit"]) for row in rows)),
+    ]
+    for axes, (measure, cells, x_of, y_of) in zip(panels, rows_of_panels):
+        for ax, (title, rows) in zip(axes, cells):
+            for name, points in series(rows, x_of, y_of).items():
+                if not points:
+                    continue
+                xs, ys, labels = zip(*points)
+                ax.plot(xs, ys, markersize=5.5, linewidth=1.4, **styles[name])
+                if name in ("rollback", "adaptive s0"):
+                    prefix = "d" if name == "rollback" else "b"
+                    for x, y, label in points:
+                        ax.annotate(f"{prefix}{label}", (x, y), textcoords="offset points",
+                                    xytext=(4, 3), fontsize=7, color=styles[name]["color"])
+            ax.set_title(title, fontsize=10, color=TEXT)
+            ax.set_xlabel("own key to own screen, median (ms)", fontsize=8.5,
+                          color=TEXT_SECONDARY)
+            style(ax)
+        axes[0].set_ylabel(measure, fontsize=10, color=TEXT)
+    panels[0][0].legend(frameon=False, fontsize=8, loc="upper right")
+    figure.suptitle("Input delay: what each tick of it buys, and what it costs",
+                    x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("Means of seeds 1 to 8, 5% loss, target jitter. Top: random and aiming bots, one "
+            "network for both. Bottom: duels in peek, crossing and walls; 30/200 pools both "
+            "ways; a refused seen hit is a shot the shooter's screen showed on target that the "
+            "game judged a miss. Adaptive sets its delay to the measured one-way trip minus its "
+            "guess budget b. Smoothing glides the opponent after a correction: it cuts the "
+            "count of jumps only where corrections are few. Data: docs/data/step16-*.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 210), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.05, 1, 0.95))
+    path = MEDIA / "step16-adaptive.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")
