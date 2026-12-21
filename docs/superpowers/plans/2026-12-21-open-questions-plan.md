@@ -120,4 +120,14 @@ Journal entry "open questions done", plan marked done, handoff note and
 
 ## Done
 
-(nothing yet)
+All five tasks, on 2026-12-21:
+
+- Task 1 (37e8bd0): explained, in part; the cross prediction failed and the
+  journal says so.
+- Task 2 (df2d0e6, 1989b03): the rule kept as proposed; the risk did not
+  happen (the delay drops at ticks 61 to 63 with both kinds of bots).
+- Task 3 (52ab1c2, a20c428): the UDP window forced rollback, fixed; checked
+  with its own end images, not screen captures. The video is remade.
+- Task 4 (d0e0aba): "Next steps", no first-person word left.
+- Task 5: this section and the journal. `CLAUDE.md` names no hashes, so it
+  did not change; the new reference is in the journal.

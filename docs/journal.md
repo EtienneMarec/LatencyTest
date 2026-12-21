@@ -2633,3 +2633,24 @@ at tick 30 and `delay 0` from its change on (tick 420 in the still).
 65, 68 and 71 hits, as before and as `server_hits` in the CSVs (adaptive's
 new way of lowering its delay changed no hit, see "adaptive lowers its delay
 without losing keys"); the video is 1,800 frames, 30 s, 1284×940.
+
+## 2026-12-21: step 8's open questions done
+
+The three questions step 8 left open are answered, plan
+`docs/superpowers/plans/2026-12-21-open-questions-plan.md`:
+
+1. Smoothing adds jumps with random bots and removes them in duels because
+   the corrections differ: rare, large turns the opponent runs on from,
+   against small corrections frame after frame around a wobble. Not fully
+   proven: that the next correction cutting the glide short explains the
+   rest is likely, not measured (now in the README's next steps).
+2. Adaptive no longer loses keys when it lowers its delay with slow bullets:
+   one tick at a time, where the keys repeat. `step16-network.csv` changed
+   (426 rows, no hit), with the user's approval; new reference
+   4fb861a54738c5ec. `step16-duels.csv` did not change.
+3. The windows show each peer's own delay: the UDP window, which turned out
+   to play rollback whatever `--method` said, now plays adaptive when asked;
+   the step 8 video is remade (same scores).
+
+The README's "What I would do next" became "Next steps", without the first
+person.
