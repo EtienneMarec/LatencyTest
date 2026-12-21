@@ -5,6 +5,12 @@
 // --grid, plays every method at round trips of 0, 50, 100, 150 and 250 ms and
 // losses of 0, 1, 5 and 10%, with seeds 1 to 8 and both kinds of bots.
 //
+// With --spikes, plays every method at the target conditions on seven
+// networks: losses one by one, losses in bursts of 2, 4 and 8 packets (still
+// 5%), and stalls of 100, 300 and 500 ms about every 5 s, seeds 1 to 8, both
+// kinds of bots. Its rows add the network's burst and stalls, and the longest
+// time a screen went without a newer key of the opponent.
+//
 // --timing <file> also writes how long each machine worked per tick, as CSV.
 // Those times change from one run to the next; the main CSV does not.
 //
@@ -32,6 +38,23 @@
 namespace {
 
 constexpr std::uint64_t kBotSeed = 2026;
+
+// The networks of --spikes, from the target conditions.
+struct SpikeNetwork {
+    int burst_packets;
+    int spike_length_ms;  // About every 5 s; 0: none.
+
+    [[nodiscard]] net::Conditions apply(net::Conditions conditions) const {
+        conditions.burst_packets = burst_packets;
+        if (spike_length_ms > 0) {
+            conditions.spike_every = std::chrono::milliseconds(5000);
+            conditions.spike_length = std::chrono::milliseconds(spike_length_ms);
+        }
+        return conditions;
+    }
+};
+constexpr SpikeNetwork kSpikeNetworks[] = {{1, 0}, {2, 0}, {4, 0}, {8, 0},
+                                           {1, 100}, {1, 300}, {1, 500}};
 // Enough for the last packets to arrive once the match is over.
 constexpr int kDrainTicks = 120;
 
@@ -146,7 +169,8 @@ void write_timing(std::ostream& out, const cli::Options& options, bool aim,
     }
 }
 
-void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr) {
+void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
+          bool network_columns = false) {
     methods::Session game(options.conditions[0], options.seed, options.settings);
     if (timing != nullptr) {
         game.time_work(steady_nanoseconds);
@@ -227,7 +251,7 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr)
     std::printf("%.0f,%.0f,%d,%llu,%s,%s,%d,%d,%s,%zu,%zu,"
                 "%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,"
                 "%zu,%.1f,%.1f,%d,%d,%d,%d,%d,%zu,%.1f,%.1f,%d,%d,%.1f,%.1f,"
-                "%d,%d,%zu,%lld,%.2f,%.0f,%d,%d,%u,%.1f,%.1f,%.1f\n",
+                "%d,%d,%zu,%lld,%.2f,%.0f,%d,%d,%u,%.1f,%.1f,%.1f",
                 static_cast<double>(c.latency.count()) * 2.0 / 1000.0,
                 static_cast<double>(c.jitter.count()) / 1000.0, c.loss_percent,
                 static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
@@ -243,6 +267,16 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr)
                 settings.input_delay_ticks, settings.rollback_limit, rollbacks.size(), replayed,
                 depth.mean, depth.max, limit_waits, sync_waits, desync, jump.median, jump.mean,
                 jump.max);
+    if (network_columns) {
+        int freeze = 0;
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            freeze = std::max(freeze, game.metrics(player).longest_freeze);
+        }
+        std::printf(",%d,%lld,%lld,%.0f", c.burst_packets,
+                    static_cast<long long>(c.spike_every.count() / 1000),
+                    static_cast<long long>(c.spike_length.count() / 1000), milliseconds(freeze));
+    }
+    std::printf("\n");
     if (timing != nullptr) {
         write_timing(*timing, options, aim, game);
     }
@@ -255,6 +289,7 @@ int main(int argc, char** argv) {
     arguments = arguments.subspan(1);
     bool sweep = false;
     bool grid = false;
+    bool spikes = false;
     bool aim = false;
     const char* timing_path = nullptr;
     bool ok = true;
@@ -264,6 +299,8 @@ int main(int argc, char** argv) {
             sweep = true;
         } else if (flag == "--grid") {
             grid = true;
+        } else if (flag == "--spikes") {
+            spikes = true;
         } else if (flag == "--aim") {
             aim = true;
         } else if (flag == "--timing") {
@@ -279,12 +316,15 @@ int main(int argc, char** argv) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
-    if (!ok || !options || (sweep && grid) || !cli::same_network(*options)) {
+    if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) > 1 ||
+        !cli::same_network(*options)) {
         std::fprintf(stderr,
-                     "usage: latency_delay_tool [--sweep | --grid] [--aim] [--timing <file>] [options]\n"
+                     "usage: latency_delay_tool [--sweep | --grid | --spikes] [--aim] [--timing <file>] [options]\n"
                      "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
                      "            random and aiming bots (--aim and --seed are then ignored)\n"
+                     "  --spikes  every method at the target conditions, with losses in bursts\n"
+                     "            and stalls, seeds 1 to 8, both kinds of bots\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
@@ -306,7 +346,8 @@ int main(int argc, char** argv) {
                 "hits_without_bullet,undone_hits,spawn_gap_median_px,spawn_gap_max_px,"
                 "delay_ticks,rollback_limit,rollbacks,replayed_ticks,rollback_mean_ticks,"
                 "rollback_max_ticks,limit_waits,sync_waits,desync_tick,opp_jump_median_px,"
-                "opp_jump_mean_px,opp_jump_max_px\n");
+                "opp_jump_mean_px,opp_jump_max_px%s\n",
+                spikes ? ",burst_packets,spike_every_ms,spike_length_ms,freeze_max_ms" : "");
     if (grid) {
         constexpr methods::Method kMethods[] = {methods::Method::kNaive,
                                                 methods::Method::kPrediction,
@@ -327,6 +368,25 @@ int main(int argc, char** argv) {
                             cell.seed = seed;
                             play(cell, aiming, timing);
                         }
+                    }
+                }
+            }
+        }
+    } else if (spikes) {
+        constexpr methods::Method kMethods[] = {methods::Method::kNaive,
+                                                methods::Method::kPrediction,
+                                                methods::Method::kRollback};
+        for (const methods::Method method : kMethods) {
+            for (const SpikeNetwork& network : kSpikeNetworks) {
+                for (const bool aiming : {false, true}) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        cli::Options cell = *options;
+                        cell.settings.method = method;
+                        for (net::Conditions& c : cell.conditions) {
+                            c = network.apply(net::kTargetConditions);
+                        }
+                        cell.seed = seed;
+                        play(cell, aiming, timing, true);
                     }
                 }
             }
