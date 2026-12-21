@@ -323,6 +323,16 @@ void Session::measure_screen(int viewer) {
         }
     }
 
+    // No newer key of the opponent on this screen: a tick without news. Not
+    // before the first one, which takes a whole trip.
+    const std::uint32_t news = player.last_screen.input_ticks[opponent];
+    if (news > 0 && now.input_ticks[opponent] == news) {
+        ++player.freeze_run;
+        metrics.longest_freeze = std::max(metrics.longest_freeze, player.freeze_run);
+    } else {
+        player.freeze_run = 0;
+    }
+
     // Whether this player is hidden from the opponent, as this screen shows.
     const bool hidden_before = sim::hidden(before.players[opponent].position,
                                       before.players[viewer].position, before.rules.arena);

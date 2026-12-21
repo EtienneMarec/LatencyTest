@@ -38,6 +38,15 @@ struct PlayerMetrics {
     int opponent_jumps = 0;
     // How far the opponent's circle moved in each of their jumps, in pixels.
     std::vector<double> opponent_jump_sizes;
+    // The longest freeze of the opponent on this screen: the most ticks in a
+    // row in which what it shows of them came from no newer key of theirs.
+    // Not counted before the first key arrives. Losses make short ones; a
+    // stall makes one about as long as itself. The server's copy of a missing
+    // key counts as that key, so with a server only the stalls on the way
+    // down to this screen count; with rollback, those on the opponent's way
+    // too. What the screen does meanwhile depends on the method: the
+    // opponent stands still, or is guessed, then jumps.
+    int longest_freeze = 0;
     // When this player was hit, as their screen shows it: the distance from
     // their circle to the nearest opponent bullet on the tick before, in
     // pixels. Hits with no opponent bullet on screen are only counted.
@@ -246,6 +255,7 @@ private:
         // What the screen showed at the end of each tick, the start at 0.
         std::vector<Frame> frames;
         int hidden_ticks = 0;  // Ticks this player has been hidden so far.
+        int freeze_run = 0;  // Ticks without a newer key of the opponent shown.
         // The round of the last sight event recorded, if any.
         std::optional<std::uint16_t> sight_round;
         PlayerMetrics metrics;
