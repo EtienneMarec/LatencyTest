@@ -11,7 +11,14 @@ enum class Method : std::uint8_t {
     kPrediction,  // Own keys played at once; the opponent shown in the past.
     kRollback,    // No server: each player plays the whole game, guesses the
                   // opponent's keys and plays again the ticks guessed wrong.
+    kAdaptive,    // Rollback whose input delay follows the round trip, and
+                  // whose screen glides the opponent after a correction.
 };
+
+// Whether the method has no server: two peers that each play the whole game.
+[[nodiscard]] constexpr bool peer_to_peer(Method method) {
+    return method == Method::kRollback || method == Method::kAdaptive;
+}
 
 [[nodiscard]] constexpr const char* name(Method method) {
     switch (method) {
@@ -21,6 +28,8 @@ enum class Method : std::uint8_t {
             return "prediction";
         case Method::kRollback:
             return "rollback";
+        case Method::kAdaptive:
+            return "adaptive";
     }
     return "?";
 }
@@ -108,6 +117,15 @@ struct Settings {
     // more tick to arrive before they are needed. 2 was chosen after the
     // measures at the target conditions (docs/journal.md, step 5).
     int input_delay_ticks = 2;
+    // Adaptive: the ticks of the opponent's keys a player accepts to guess.
+    // Each peer sets its own input delay to the one-way trip it measures
+    // minus this budget (0 to kMaxAdaptiveDelay), at round starts, where keys
+    // have no effect. input_delay_ticks is the delay before the first change.
+    int guess_budget_ticks = 2;
+    // Adaptive: when a correction moves the opponent on screen by more than
+    // a step, the screen glides them to their place over this many ticks
+    // instead. 0: they jump, as with rollback. Display only.
+    int smooth_ticks = 0;
     // Rollback: the most ticks a player may play with guessed keys. Past it,
     // the player waits for the opponent's keys. At most kMaxRollbackLimit.
     int rollback_limit = 8;
@@ -120,5 +138,6 @@ struct Settings {
 };
 
 inline constexpr int kMaxRollbackLimit = 30;
+inline constexpr int kMaxAdaptiveDelay = 6;
 
 }  // namespace methods

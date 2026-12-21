@@ -217,7 +217,7 @@ public:
     // The game as it really is: the server's, or with rollback, which has no
     // server, the game played with every key taken so far, without a network.
     [[nodiscard]] const sim::State& true_state() const {
-        return settings_.method == Method::kRollback ? reference_ : server_.state();
+        return peer_to_peer(settings_.method) ? reference_ : server_.state();
     }
     [[nodiscard]] const sim::State& server_state() const { return server_.state(); }
     // The inputs the server played its last tick with.
@@ -269,7 +269,8 @@ private:
     static constexpr int kServer = 0;
     static constexpr int kClient = 1;
 
-    [[nodiscard]] bool rollback() const { return settings_.method == Method::kRollback; }
+    // Rollback or adaptive: two peers, no server.
+    [[nodiscard]] bool rollback() const { return peer_to_peer(settings_.method); }
     // Whether shots are sent with the screen's verdict: prediction under claim.
     [[nodiscard]] bool claims() const {
         return settings_.method == Method::kPrediction && settings_.hit_rule == HitRule::kClaim &&

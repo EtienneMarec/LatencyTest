@@ -1,0 +1,228 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <vector>
+
+#include "bots/duelist.hpp"
+#include "bots/random_inputs.hpp"
+#include "methods/session.hpp"
+
+using namespace std::chrono_literals;
+
+namespace {
+
+methods::Settings adaptive(sim::Weapon weapon, sim::Arena arena, int first_delay = 2) {
+    return {.method = methods::Method::kAdaptive,
+            .rules = {.weapon = weapon, .arena = arena},
+            .input_delay_ticks = first_delay};
+}
+
+net::Conditions one_way(std::chrono::milliseconds latency) {
+    net::Conditions conditions;
+    conditions.latency = latency;
+    return conditions;
+}
+
+// A whole match, duelists with instant shots or random bots with bullets,
+// then 2 s more to let the last packets arrive.
+void play_match(methods::Session& game, std::uint64_t seed) {
+    bots::Duelist duelists(seed);
+    bots::RandomInputs random(seed);
+    const bool duel = game.settings().rules.weapon == sim::Weapon::kHitscan;
+    sim::Inputs pressed{};
+    while (!sim::match_over(game.true_state())) {
+        pressed = duel ? duelists.next({&game.screen(0), &game.screen(1)}) : random.next();
+        game.tick(pressed);
+    }
+    for (int i = 0; i < 120; ++i) {
+        game.tick(pressed);
+    }
+}
+
+// The game played again from the keys each peer played: element t is the
+// state after tick t.
+std::vector<sim::State> replay(const methods::Session& game) {
+    std::vector<sim::State> states{sim::initial_state(game.settings().rules)};
+    while (states.back().tick < sim::kMatchTicks) {
+        const std::uint32_t tick = states.back().tick + 1;
+        states.push_back(sim::step(
+            states.back(), {game.peer(0).own_input(tick), game.peer(1).own_input(tick)}));
+    }
+    return states;
+}
+
+}  // namespace
+
+TEST_CASE("on a perfect network, the delay goes to 0 at the first round start") {
+    methods::Session game(net::Conditions{}, 1,
+                          adaptive(sim::Weapon::kHitscan, sim::Arena::kPeek));
+    play_match(game, 1);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const methods::RollbackPeer& peer = game.peer(player);
+        const methods::ClientMetrics& metrics = peer.metrics();
+        // A key sent at tick T is acknowledged in the message of tick T + 1.
+        REQUIRE_FALSE(metrics.round_trips.empty());
+        CHECK(std::ranges::all_of(metrics.round_trips, [](int trip) { return trip == 1; }));
+        CHECK(peer.input_delay() == 0);
+        REQUIRE(metrics.delay_changes.size() == 1);
+        CHECK(metrics.delay_changes[0].from == 2);
+        CHECK(metrics.delay_changes[0].to == 0);
+        CHECK(metrics.delay_changes[0].frame < sim::kFreezeTicks);
+    }
+}
+
+TEST_CASE("starting at 0 on a perfect network, the delay never changes") {
+    methods::Session game(net::Conditions{}, 1,
+                          adaptive(sim::Weapon::kHitscan, sim::Arena::kPeek, 0));
+    play_match(game, 1);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        CHECK(game.peer(player).input_delay() == 0);
+        CHECK(game.peer(player).metrics().delay_changes.empty());
+    }
+}
+
+TEST_CASE("at 200 ms round trip and a budget of 2, the delay is 4 from the first round") {
+    // 100 ms each way is 6 ticks: 13 ticks for a key and its answer, a one-way
+    // trip of 6, minus the 2 ticks guessed.
+    methods::Session game(one_way(100ms), 1, adaptive(sim::Weapon::kHitscan, sim::Arena::kCrossing));
+    play_match(game, 1);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const methods::RollbackPeer& peer = game.peer(player);
+        CHECK(peer.round_trip() == 13);
+        CHECK(peer.input_delay() == 4);
+        REQUIRE_FALSE(peer.metrics().delay_changes.empty());
+        CHECK(peer.metrics().delay_changes[0].frame < sim::kFreezeTicks);
+        CHECK(peer.metrics().delay_changes.back().to == 4);
+    }
+}
+
+TEST_CASE("with slow bullets, the delay is chosen once, after one second") {
+    methods::Session game(one_way(100ms), 1, adaptive(sim::Weapon::kBullets, sim::Arena::kOpen));
+    play_match(game, 1);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const methods::RollbackPeer& peer = game.peer(player);
+        REQUIRE(peer.metrics().delay_changes.size() == 1);
+        CHECK(peer.metrics().delay_changes[0].frame == sim::kTicksPerSecond);
+        CHECK(peer.input_delay() == 4);
+        CHECK_FALSE(peer.desync_tick().has_value());
+    }
+    CHECK(game.peer(0).state() == game.true_state());
+}
+
+TEST_CASE("changing delays keep both peers on the same game, and touch only frozen ticks") {
+    // 96 matches, as the desync check of step 5: four arenas, three networks,
+    // eight seeds. Jitter and losses make the round trip, and so the delay,
+    // move from round to round.
+    net::Conditions slow = net::kTargetConditions;
+    slow.latency = 100ms;
+    const net::Conditions networks[] = {net::kTargetConditions, slow, one_way(15ms)};
+    int changes = 0;
+    for (const sim::Arena arena :
+         {sim::Arena::kOpen, sim::Arena::kWalls, sim::Arena::kPeek, sim::Arena::kCrossing}) {
+        for (const net::Conditions& network : networks) {
+            for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                CAPTURE(static_cast<int>(arena));
+                CAPTURE(network.latency.count());
+                CAPTURE(seed);
+                methods::Session game(network, seed, adaptive(sim::Weapon::kHitscan, arena));
+                play_match(game, seed);
+                const sim::State& truth = game.true_state();
+                REQUIRE(truth.tick == sim::kMatchTicks);
+                CHECK(game.peer(0).confirmed_hashes() == game.peer(1).confirmed_hashes());
+                const std::vector<sim::State> states = replay(game);
+                CHECK(states.back() == truth);
+                for (int player = 0; player < sim::kPlayerCount; ++player) {
+                    const methods::RollbackPeer& peer = game.peer(player);
+                    CHECK(peer.state() == truth);
+                    CHECK_FALSE(peer.desync_tick().has_value());
+                    // Every tick whose keys a change touched has the player
+                    // frozen: the keys of tick t do nothing if the cooldown
+                    // after tick t - 1 is above kFireCooldownTicks + 1.
+                    for (const auto& change : peer.metrics().delay_changes) {
+                        ++changes;
+                        const int touched =
+                            change.to > change.from ? change.to : 2 * change.from - change.to;
+                        for (int ahead = 1; ahead <= touched; ++ahead) {
+                            const sim::State& before = states[change.frame + ahead - 1];
+                            CHECK(before.players[player].cooldown > sim::kFireCooldownTicks + 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    MESSAGE("delay changes checked: ", changes);
+    CHECK(changes > 96);
+}
+
+namespace {
+
+struct Watched {
+    std::vector<std::uint64_t> hashes;  // Each peer's confirmed hashes, one after the other.
+    int jumps = 0;                      // Opponent jumps, both screens.
+    double largest_jump = 0.0;          // In pixels.
+    double largest_offset = 0.0;        // The farthest a glided opponent was shown, in pixels.
+    std::size_t glided = 0;             // Ticks the opponent glided, both screens.
+    bool screens_are_games = true;      // Every screen showed the peer's own game.
+};
+
+// Random bots, whose keys do not depend on the screens: smoothing cannot
+// change the game.
+Watched watch(std::uint64_t seed, int smooth) {
+    methods::Settings settings = adaptive(sim::Weapon::kBullets, sim::Arena::kOpen);
+    settings.smooth_ticks = smooth;
+    methods::Session game(net::kTargetConditions, seed, settings);
+    bots::RandomInputs bots(seed);
+    Watched watched;
+    while (!sim::match_over(game.true_state())) {
+        game.tick(bots.next());
+        for (int player = 0; player < sim::kPlayerCount; ++player) {
+            watched.screens_are_games =
+                watched.screens_are_games && game.screen(player) == game.peer(player).state();
+        }
+    }
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        const auto& hashes = game.peer(player).confirmed_hashes();
+        watched.hashes.insert(watched.hashes.end(), hashes.begin(), hashes.end());
+        const methods::PlayerMetrics& metrics = game.metrics(player);
+        watched.jumps += metrics.opponent_jumps;
+        for (const double size : metrics.opponent_jump_sizes) {
+            watched.largest_jump = std::max(watched.largest_jump, size);
+        }
+        const std::vector<double>& offsets = game.client_metrics(player).glide_offsets;
+        watched.glided += offsets.size();
+        for (const double offset : offsets) {
+            watched.largest_offset = std::max(watched.largest_offset, offset);
+        }
+    }
+    return watched;
+}
+
+}  // namespace
+
+TEST_CASE("smoothing changes what the screen shows, never the game") {
+    for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+        CAPTURE(seed);
+        const Watched sharp = watch(seed, 0);
+        const Watched smooth = watch(seed, 4);
+        MESSAGE("seed ", seed, ": opponent jumps ", sharp.jumps, " -> ", smooth.jumps,
+                ", largest ", sharp.largest_jump, " px -> ", smooth.largest_jump,
+                " px, ticks glided ", smooth.glided, ", farthest shown ", smooth.largest_offset,
+                " px");
+        CHECK(sharp.screens_are_games);
+        CHECK(sharp.glided == 0);
+        CHECK_FALSE(smooth.screens_are_games);
+        CHECK(smooth.hashes == sharp.hashes);
+        // A glide spreads a jump over several ticks, each still above the
+        // 8 px a jump is counted from when the gap is large: the count drops
+        // little, the size a lot.
+        CHECK(smooth.jumps < sharp.jumps);
+        CHECK(smooth.largest_jump * 2 < sharp.largest_jump);
+        // Each glided tick moves the opponent by their own step, at most
+        // two of them (rounded), plus a quarter of the gap the glide started
+        // from. Its first tick already closed a quarter: the gap was at most
+        // 4/3 of the farthest shown.
+        const double step = static_cast<double>(sim::kPlayerSpeed) / sim::kUnitsPerPixel;
+        CHECK(smooth.largest_jump <= 2 * step + smooth.largest_offset / 3 + 1);
+    }
+}

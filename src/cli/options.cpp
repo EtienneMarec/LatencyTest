@@ -69,12 +69,17 @@ std::optional<Options> parse_options(std::span<const char* const> arguments) {
         } else if (name == "--interp") {
             ok = parse(text, 60, options.settings.interpolation_ticks);
         } else if (name == "--method") {
-            ok = text == "naive" || text == "prediction" || text == "rollback";
+            ok = text == "naive" || text == "prediction" || text == "rollback" || text == "adaptive";
             options.settings.method = text == "naive"        ? methods::Method::kNaive
                                       : text == "prediction" ? methods::Method::kPrediction
+                                      : text == "adaptive"   ? methods::Method::kAdaptive
                                                              : methods::Method::kRollback;
         } else if (name == "--delay") {
             ok = parse(text, 10, options.settings.input_delay_ticks);
+        } else if (name == "--guess-budget") {
+            ok = parse(text, methods::kMaxAdaptiveDelay, options.settings.guess_budget_ticks);
+        } else if (name == "--smooth") {
+            ok = parse(text, 30, options.settings.smooth_ticks);
         } else if (name == "--limit") {
             ok = parse(text, methods::kMaxRollbackLimit, options.settings.rollback_limit) &&
                  options.settings.rollback_limit >= 1;

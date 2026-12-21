@@ -19,13 +19,14 @@ std::unique_ptr<Client> make_client(int player, const Settings& settings) {
         case Method::kPrediction:
             return std::make_unique<PredictionClient>(player, settings);
         case Method::kRollback:
+        case Method::kAdaptive:
             return nullptr;
     }
     return nullptr;
 }
 
 std::unique_ptr<RollbackPeer> make_peer(int player, const Settings& settings) {
-    if (settings.method != Method::kRollback) {
+    if (!peer_to_peer(settings.method)) {
         return nullptr;
     }
     return std::make_unique<RollbackPeer>(player, settings);
@@ -60,7 +61,7 @@ Session::Session(const PlayerConditions& conditions, util::Random seeds, const S
       reference_(sim::initial_state(settings.rules)),
       // Seeds drawn in the same order as with one network for both, so that
       // equal conditions give the same luck.
-      networks_{{{conditions[0], settings.method == Method::kRollback ? conditions[1] : conditions[0],
+      networks_{{{conditions[0], peer_to_peer(settings.method) ? conditions[1] : conditions[0],
                   seeds.next()},
                  {conditions[1], conditions[1], seeds.next()}}} {
     if (rollback()) {
@@ -239,8 +240,15 @@ void Session::run_peers(const sim::Inputs& pressed) {
         }
         peer_work[player] = read_clock() - sending;
         if (peer.took_keys() && peer.newest_input_tick() > players_[player].newest_played) {
+            // After the input delay was raised, the ticks in between repeat
+            // the keys of the last one, pressed when it was.
             Player& keys = players_[player];
+            const std::uint32_t last = keys.newest_played;
             keys.newest_played = peer.newest_input_tick();
+            for (std::uint32_t tick = last + 1; tick < keys.newest_played; ++tick) {
+                keys.played[tick] = peer.own_input(tick);
+                keys.pressed_at[tick] = keys.pressed_at[last];
+            }
             keys.played[keys.newest_played] = pressed[player];
             keys.pressed_at[keys.newest_played] = elapsed_ticks_;
         }

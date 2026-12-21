@@ -20,7 +20,9 @@ RollbackPeer::RollbackPeer(int player, const Settings& settings)
     : player_(player),
       opponent_(1 - player),
       settings_(settings),
-      delay_(static_cast<std::uint32_t>(std::clamp(settings.input_delay_ticks, 0, 60))),
+      adaptive_(settings.method == Method::kAdaptive),
+      first_delay_(static_cast<std::uint32_t>(std::clamp(settings.input_delay_ticks, 0, 60))),
+      delay_(first_delay_),
       own_(sim::kMatchTicks + 1),
       received_(sim::kMatchTicks + 1),
       known_(sim::kMatchTicks + 1),
@@ -28,29 +30,110 @@ RollbackPeer::RollbackPeer(int player, const Settings& settings)
       // The inputs of the first ticks are empty on both machines: known.
       contiguous_(std::min(delay_, sim::kMatchTicks)),
       newest_received_(contiguous_),
+      own_newest_(first_delay_),
       state_(sim::initial_state(settings.rules)) {
     settings_.rollback_limit = std::clamp(settings.rollback_limit, 1, kMaxRollbackLimit);
     for (std::uint32_t tick = 1; tick <= contiguous_; ++tick) {
         known_[tick] = 1;
     }
     states_[0] = state_;
+    if (adaptive_) {
+        sent_at_.resize(sim::kMatchTicks + 1);
+    }
+    shown_opponent_ = state_.players[opponent_].position;
 }
 
 std::uint32_t RollbackPeer::newest_input_tick() const {
-    return std::min(frame_ + delay_, sim::kMatchTicks);
+    return std::min(own_newest_, sim::kMatchTicks);
+}
+
+std::optional<int> RollbackPeer::round_trip() const {
+    const int count = std::min(trip_count_, kRoundTripSamples);
+    if (count == 0) {
+        return std::nullopt;
+    }
+    std::array<int, kRoundTripSamples> sorted = trips_;
+    std::sort(sorted.begin(), sorted.begin() + count);
+    return sorted[count / 2];
+}
+
+// The other peer says in each message up to which tick it has all this peer's
+// inputs (ack). The first time it names a tick, the time since that input was
+// first sent is a round trip: one way, then a tick for the answer to leave
+// (one on a perfect network), then the way back.
+void RollbackPeer::measure_round_trip(std::uint32_t ack) {
+    if (ack > sim::kMatchTicks || sent_at_[ack] == 0) {
+        return;
+    }
+    const int trip = static_cast<int>(ticks_ - sent_at_[ack]);
+    trips_[trip_count_ % kRoundTripSamples] = trip;
+    ++trip_count_;
+    metrics_.round_trips.push_back(trip);
+}
+
+// The delay that leaves guess_budget_ticks of the other peer's keys to guess:
+// its keys take one way to arrive. Changed only where the change is invisible:
+// - With instant shots, at a round start, while the keys of every tick it
+//   touches are ignored (the freeze), once per round. Raising the delay by n
+//   repeats the last keys for n ticks; lowering it drops the keys pressed in
+//   the next n ticks, as the ticks they would go to already have keys. No
+//   tick is ever given other keys than the ones it first had, so both peers
+//   still play the same inputs.
+// - With slow bullets there is no freeze: chosen once, after one second.
+void RollbackPeer::adapt_delay() {
+    const std::optional<int> trip = round_trip();
+    if (!trip) {
+        return;
+    }
+    const int one_way = std::max(*trip - 1, 0) / 2;
+    const int wanted = std::clamp(one_way - settings_.guess_budget_ticks, 0, kMaxAdaptiveDelay);
+    const int now = static_cast<int>(delay_);
+    if (settings_.rules.weapon == sim::Weapon::kHitscan) {
+        if (wanted == now || changed_round_ == state_.round) {
+            return;
+        }
+        // The next ticks whose keys are ignored: while the cooldown stays
+        // above kFireCooldownTicks, the player can neither move nor fire.
+        const int frozen = state_.players[player_].cooldown - sim::kFireCooldownTicks - 1;
+        // The last tick touched: by the repeats when raising, by the dropped
+        // keys when lowering.
+        const int touched = wanted > now ? wanted : 2 * now - wanted;
+        if (frozen < touched) {
+            return;
+        }
+    } else {
+        if (frame_ != sim::kTicksPerSecond || changed_round_ >= 0) {
+            return;
+        }
+        changed_round_ = state_.round;
+        if (wanted == now) {
+            return;
+        }
+    }
+    changed_round_ = state_.round;
+    delay_ = static_cast<std::uint32_t>(wanted);
+    metrics_.delay_changes.push_back({.frame = frame_, .from = now, .to = wanted});
 }
 
 // How many ticks this peer's inputs are ahead of the opponent's it has
 // received. Both peers see the other's inputs one trip late, so on a
 // symmetric network, when both run at the same time, both advantages are
 // equal. If one is ahead of the other by N ticks, its advantage is 2N more.
+//
+// The input delays add to it: N more ticks of delay than the other peer is 2N
+// more. Each delay is counted from the first one, which both share, so that
+// peers with different delays still end up level.
 int RollbackPeer::advantage() const {
-    return static_cast<int>(newest_input_tick()) - static_cast<int>(newest_received_);
+    return static_cast<int>(newest_input_tick()) - static_cast<int>(newest_received_) -
+           2 * (static_cast<int>(delay_) - static_cast<int>(first_delay_));
 }
 
 std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput pressed) {
     took_keys_ = false;
     ++ticks_;
+    if (adaptive_) {
+        adapt_delay();
+    }
     // Every second, compare the advantages, averaged over that second so that
     // jitter and losses do not count: wait half the difference, so that both
     // end up level. Checking seldom lets the effect of a wait reach the other
@@ -75,8 +158,18 @@ std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput p
             ++metrics_.sync_waits;
         } else {
             frame_ = next;
-            if (frame_ + delay_ <= sim::kMatchTicks) {
-                own_[frame_ + delay_] = pressed;
+            // Only after a delay change can the tick be another than the one
+            // after own_newest_: see adapt_delay.
+            const std::uint32_t target = frame_ + delay_;
+            if (target > own_newest_) {
+                for (std::uint32_t tick = own_newest_ + 1; tick < target && tick <= sim::kMatchTicks;
+                     ++tick) {
+                    own_[tick] = own_[own_newest_];
+                }
+                if (target <= sim::kMatchTicks) {
+                    own_[target] = pressed;
+                }
+                own_newest_ = target;
             }
             took_keys_ = true;
         }
@@ -85,6 +178,11 @@ std::optional<protocol::PeerMessage> RollbackPeer::begin_tick(sim::PlayerInput p
     const std::uint32_t newest = newest_input_tick();
     if (newest == 0) {
         return std::nullopt;
+    }
+    if (adaptive_) {
+        for (std::uint32_t tick = newest; tick > first_delay_ && sent_at_[tick] == 0; --tick) {
+            sent_at_[tick] = ticks_;
+        }
     }
     protocol::PeerMessage message;
     message.tick = newest;
@@ -124,6 +222,7 @@ void RollbackPeer::end_tick(std::span<const protocol::PeerMessage> received) {
         const sim::Vec2 before = state_.players[player_].position;
         metrics_.rollbacks.push_back(static_cast<int>(state_.tick - *first_wrong + 1));
         play_again_from(*first_wrong);
+        corrected_ = true;
         const sim::Vec2 after = state_.players[player_].position;
         if (before != after) {
             metrics_.corrections.push_back(distance_in_pixels(before, after));
@@ -147,6 +246,9 @@ std::optional<std::uint32_t> RollbackPeer::store(const protocol::PeerMessage& me
         compare_hash(message.hash_tick, message.hash);
     }
 
+    if (adaptive_ && message.ack > opponent_ack_) {
+        measure_round_trip(message.ack);
+    }
     opponent_ack_ = std::max(opponent_ack_, message.ack);
 
     std::optional<std::uint32_t> first_wrong;
@@ -232,15 +334,59 @@ void RollbackPeer::compose() {
     // Game ticks, not client ticks: the session knows when each key was
     // pressed. Ticks up to the input delay hold no key pressed.
     const std::uint32_t own_tick = state_.tick;
-    screen.input_ticks[player_] = own_tick > delay_ ? own_tick : 0;
+    screen.input_ticks[player_] = own_tick > first_delay_ ? own_tick : 0;
     screen.inputs[player_] = own_[own_tick];
     const std::uint32_t opponent_tick = std::min(contiguous_, state_.tick);
-    screen.input_ticks[opponent_] = opponent_tick > delay_ ? opponent_tick : 0;
+    screen.input_ticks[opponent_] = opponent_tick > first_delay_ ? opponent_tick : 0;
     screen.inputs[opponent_] = received_[opponent_tick];
     screen.times_hit = state_.players[opponent_].score;
     screen.rounds.fill(rounds_played(state_));
     screen.own_round = state_.round;
+    if (adaptive_ && settings_.smooth_ticks > 0) {
+        glide(screen.state);
+    }
+    corrected_ = false;
     screen_ = screen;
+}
+
+// When a rollback moves the opponent on screen by more than a step, the screen
+// starts from where it showed them and closes the gap over smooth_ticks:
+// after k of them, the opponent is shown at the game's place plus
+// (smooth_ticks - k) / smooth_ticks of the gap. They keep moving as in the
+// game meanwhile. A new round puts them back at their start at once. Only the
+// screen changes: the game, its hashes and the hits stay the peer's own.
+void RollbackPeer::glide(sim::State& shown) {
+    const int smooth = settings_.smooth_ticks;
+    sim::Vec2& opponent = shown.players[opponent_].position;
+    const sim::Vec2 actual = opponent;
+    const int rounds = rounds_played(state_);
+    const auto offset = [&](int tick) {
+        const auto part = [&](std::int32_t gap) {
+            return static_cast<std::int32_t>(std::int64_t{gap} * (smooth - tick) / smooth);
+        };
+        return sim::Vec2{actual.x + part(glide_from_.x), actual.y + part(glide_from_.y)};
+    };
+    if (rounds > shown_rounds_) {
+        glide_tick_ = 0;
+    } else {
+        if (glide_tick_ > 0) {
+            glide_tick_ = glide_tick_ + 1 < smooth ? glide_tick_ + 1 : 0;
+        }
+        const sim::Vec2 would_show = glide_tick_ > 0 ? offset(glide_tick_) : actual;
+        const std::int64_t dx = would_show.x - shown_opponent_.x;
+        const std::int64_t dy = would_show.y - shown_opponent_.y;
+        const std::int64_t step = sim::kPlayerSpeed;
+        if (corrected_ && dx * dx + dy * dy > step * step && smooth > 1) {
+            glide_from_ = {shown_opponent_.x - actual.x, shown_opponent_.y - actual.y};
+            glide_tick_ = 1;
+        }
+    }
+    if (glide_tick_ > 0) {
+        opponent = offset(glide_tick_);
+        metrics_.glide_offsets.push_back(distance_in_pixels(opponent, actual));
+    }
+    shown_opponent_ = opponent;
+    shown_rounds_ = rounds;
 }
 
 void RollbackPeer::inject_desync_for_test() {

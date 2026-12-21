@@ -31,7 +31,8 @@ inline constexpr const char* kUsage =
     "  --spike-length 0 ms a stall lasts: packets sent during it leave at its end\n"
     "  --seed 1         same seed, same luck\n"
     "  --buffer 2       ticks the server keeps inputs before playing them\n"
-    "  --method prediction  naive, prediction or rollback\n"
+    "  --method prediction  naive, prediction, rollback or adaptive (rollback whose\n"
+    "                   input delay follows the round trip)\n"
     "  --interp 3       prediction: ticks the opponent is shown behind the newest state\n"
     "  --bullets all    prediction: bullets shown in the present: all, or own\n"
     "  --hit-rule present  prediction: instant shots judged on the server's present,\n"
@@ -48,6 +49,10 @@ inline constexpr const char* kUsage =
     "  --limit 8        rollback: most ticks played with guessed keys, 1 to 30\n"
     "  --late 0         rollback: ticks player 2 starts after player 1\n"
     "  --sync on        rollback: a player ahead of the other waits for it: on, or off\n"
+    "  --guess-budget 2 adaptive: ticks of the opponent's keys guessed; the input\n"
+    "                   delay is the one-way trip minus this, 0 to 6, set at round\n"
+    "                   starts (--delay is the first one)\n"
+    "  --smooth 0       adaptive: ticks the opponent glides over after a correction\n"
     "  --weapon bullets slow bullets, or hitscan: an instant shot along the aim\n"
     "  --arena open     open, walls, peek (one corner) or crossing (an open lane)\n";
 

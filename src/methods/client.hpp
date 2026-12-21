@@ -56,6 +56,19 @@ struct ClientMetrics {
     // (limit), or because it ran ahead of the opponent (sync).
     int limit_waits = 0;
     int sync_waits = 0;
+    // Adaptive: each change of the input delay, at the peer's own tick
+    // (keys taken so far) when it was made.
+    struct DelayChange {
+        std::uint32_t frame = 0;
+        int from = 0;
+        int to = 0;
+    };
+    std::vector<DelayChange> delay_changes;
+    // Adaptive: every round trip to the other peer measured, in ticks.
+    std::vector<int> round_trips;
+    // Adaptive with smoothing: for each tick the opponent glided, how far the
+    // screen showed them from where the peer's game had them, in pixels.
+    std::vector<double> glide_offsets;
 };
 
 // The part of a method that runs on a player's machine, after its keys have
