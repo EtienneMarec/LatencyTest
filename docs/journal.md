@@ -2109,3 +2109,140 @@ latency_hit_tool --trace 135,160 --arena crossing --rtt 30,200 --loss 5 --seed 1
 python scripts/timeline.py docs/data/step15-rewind.csv docs/media/step15-rewind.png --rtt 30,200 --title "..."
 python scripts/measure.py --plots-only    # all three
 ```
+
+## 2026-12-21: step 16: the adaptive method
+
+Plan: [step 16](superpowers/plans/2026-12-20-deepening-plan.md).
+
+**A fourth method, not a new rollback.** At the user's request, the two
+improvements of the plan make a method of their own, `--method adaptive`.
+It is the rollback peer with two more things switched on, so that rollback
+itself, its defaults and all its data stay as they were: every reference CSV
+of steps 7 to 15 is unchanged (same hashes).
+
+**What was added.**
+
+- **Round trip.** Each message already says up to which tick the sender has
+  all the other peer's inputs (`ack`, protocol 6). The first time a tick is
+  named, the time since that input was first sent is one round trip; the
+  peer keeps the median of the last 16, as the server does since step 11. No
+  protocol change. On a perfect network it is 1 tick (the answer leaves the
+  tick after), so the one-way trip is (round trip - 1) / 2.
+- **The delay.** `delay = clamp(one way - b, 0, 6)`, where b is the guess
+  budget (`--guess-budget`, default 2): the ticks of the opponent's keys the
+  player accepts to guess. `--delay` is the delay before the first change,
+  the same on both machines.
+- **When it changes.** With instant shots, at a round start, while the
+  present state has the player frozen for every tick the change touches (the
+  new delay when raising; twice the old minus the new when lowering), once
+  per round. Raising by n repeats the last keys for n ticks; lowering drops
+  the keys pressed in the next n ticks, as the ticks they would go to already
+  have keys. No tick ever gets other keys than its first ones, so both
+  machines still play the same inputs. With slow bullets there is no freeze:
+  it is chosen once, after one second.
+- **Time sync.** The advantage each peer sends now subtracts twice its delay
+  minus the first one. Without it, the peer with more delay looks ahead by
+  twice the difference and waits for nothing. Rollback's delay never moves:
+  its advantages are the same as before.
+- **Smoothing** (`--smooth`, default 0). When a rollback moves the opponent
+  on screen by more than a step, the screen starts from where it showed them
+  and closes the gap over that many ticks, while they keep moving as in the
+  game. Display only: the game, its hashes and the hits do not change, but
+  the duelist bots aim at what the screen shows.
+- `latency_delay_tool --adaptive` and `latency_hit_tool --adaptive`, into
+  [`data/step16-network.csv`](data/step16-network.csv) and
+  [`data/step16-duels.csv`](data/step16-duels.csv); `scripts/adaptive_table.py`
+  prints the tables; `scripts/measure.py` remakes both and draws
+  [`media/step16-adaptive.png`](media/step16-adaptive.png).
+- `latency_peer --method adaptive` plays it over UDP; its result line adds
+  the method, the final delay and the number of changes.
+
+**The sweep.** Prediction, rollback with delays 0 to 3, adaptive with budgets
+0, 1, 2, 3 and 6 and smoothing over 0, 3 and 6 ticks; 5% loss and the target
+jitter; seeds 1 to 8. Random and aiming bots at 30, 100, 150 and 200 ms (1,280
+matches, no desync); duels in peek, crossing and walls at 30/30, 30/200 both
+ways, 150/150 and 200/200 (2,520 matches). The round trip measured is 4, 8,
+11 and 14 ticks at 30, 100, 150 and 200 ms: a packet waits for the next tick
+to be read, so it is a little above the network's.
+
+**What it shows.**
+
+1. **The delay decides, not the way it is chosen.** Every adaptive point
+   falls on rollback's curve: adaptive with budget 2 at 150 ms ends with
+   delay 3, and plays like rollback with delay 3 (237 opponent jumps per
+   match against 236, 22.3% seen hits refused in duels against 22.3%). What
+   adaptive adds is that the same budget gives a similar amount of guessing
+   at every ping, where a fixed delay of 2 goes from 4 jumps a match at 30 ms
+   to 267 at 200 ms.
+2. **In a shooter, delay is paid in refused shots.** A shot leaves its delay
+   after it is pressed, and the target has moved meanwhile. Seen hits
+   refused in duels at 150/150: 0% with delay 0, 2.8% with 1, 14.2% with 2,
+   22.3% with 3, 35% with 3 to 4 (budget 1), 47% with 5 (budget 0); 58% at
+   200/200 with delay 6. The fighting-game rule, enough delay that the keys arrive in
+   time, makes a shooter's screen lie about half of its hits. For duels the
+   best budget is the largest: delay 0.
+3. **Smoothing hides small corrections, and helps little against many.**
+   With few corrections (enough delay), smoothing over 6 ticks takes the
+   jumps from 23 to 0 a match (150 ms, budget 0). With delay 0 the
+   corrections come every few ticks; a glide spreads each over several ticks
+   whose moves are still above the 8 px a jump is counted from, so the count
+   grows (278 to 593 at 150 ms) while their mean size falls (28.5 to 10.5
+   px). In duels at delay 0 and 150/150, smoothing over 3 ticks takes the
+   opponent jumps from 308 to 54 per player and match, with 1.5% of seen
+   hits refused (0% without); over 6 ticks, to 5, with 6.9% refused and 17
+   hits behind cover (0 without): a glided opponent is shown in the past,
+   which is what prediction's interpolation does.
+4. **No setting is free.** From 30/30 to 150/150, delay 0 with smoothing
+   over 3 ticks is the best duel setting measured: 0.1 to 1.5% of seen hits
+   refused, no hit behind cover, 3 to 56 opponent jumps per player and match.
+   Prediction with present refuses 16 to 18%, and with rewind gives 97 to
+   411 hits behind cover. At 200/200, delay 0 meets the rollback limit (8
+   ticks): the screens show 751 to 808 hits on target (1,174 with smoothing
+   over 6) against 1,157 for prediction, and the players take 2 to 4 hits
+   behind cover (rollback with delay 0: 3). The defaults of adaptive (budget 2, no smoothing)
+   are not changed without the user's approval.
+
+**Tests** (tests/adaptive_test.cpp):
+
+- On a perfect network every round trip is 1 tick, and the delay goes from
+  2 to 0 once, in the first freeze; starting at 0, it never changes.
+- At 200 ms round trip and budget 2, the round trip is 13 ticks and the delay
+  4 from the first round. With slow bullets, it changes once, at tick 60.
+- 96 duels (four arenas, three networks, eight seeds): both peers end with
+  the same hashes, the game replayed from each peer's own keys gives the
+  final state, and each of the 334 changes touched only ticks where the
+  player was frozen in the real game.
+- Smoothing over 4 ticks, random bots, seeds 1 to 3: the same confirmed
+  hashes as without it; without it every screen is the peer's own game.
+  Within a round, the largest opponent jump falls from 28 to 36 px to 11 to
+  13 px, and no move is larger than two steps plus a third of the farthest
+  glide.
+
+**Over UDP.** `scripts/udp_proof.ps1 -Network "--method adaptive --weapon
+hitscan --smooth 3"`, then the same with slow bullets: 12 matches between two
+`latency_peer` processes, the same hashes on both for all 3,600 ticks, no
+desync, the 1% fast clock included. Every peer measured the target
+conditions and ended with delay 3 after one change, as in the sweep at
+150 ms with budget 2.
+
+**Failures.**
+
+1. The first check of the reference CSVs crashed both tools (access
+   violation). `measure.py` was building in Release while I changed
+   `client.hpp`, and the tools mixed two layouts of `ClientMetrics`. After a
+   clean build, every CSV was the same as before.
+2. The first smoothing test asked for 4 times fewer jumps. It got 247 to 202:
+   the glide makes jumps smaller, not rarer (see 3 above). The test now
+   checks the size.
+3. In the first sweep, glides went up to 250 px off. A probe found that all
+   32 ticks shown more than 60 px off came within 6 ticks of a round taken
+   back (a hit guessed wrong): the glide drew the opponent running from
+   their start to their place. Any change of round now puts them there at
+   once; the farthest glide is 53 px.
+4. The first sweep had budgets 0 to 3 only, and showed that delay 0 is the
+   best in duels, which only budgets of 6 or more give at these pings.
+   Budget 6 was added and both sweeps played again.
+
+**Not done.** The cost of the longer replays was not timed (`latency_bench`
+measures rollback only): adaptive's rollbacks are never deeper than
+rollback's at delay 0, which step 7 timed.

@@ -284,6 +284,29 @@ Done on 2026-12-21.
 
 ## Step 16: a better rollback
 
+**Refinements** (see the journal, step 16):
+- At the user's request (2026-12-21), the improvements make a fourth method,
+  `--method adaptive`, built on the rollback peer: rollback itself does not
+  change, and its defaults stay. `--delay` is adaptive's first delay;
+  `--guess-budget` and `--smooth` only act under adaptive.
+- No protocol change: the round trip is timed from the `ack` that protocol 6
+  already carries (the first message naming a tick as received). A key sent
+  at tick T is acknowledged at T + 1 on a perfect network, so the one-way
+  trip is (round trip - 1) / 2.
+- Time sync counts each peer's delay from the first one: with different
+  delays, the raw advantages would make the peer with more delay wait.
+- A change is made where the present state, as the peer plays it, has the
+  player frozen for every tick it touches: the new delay when raising,
+  twice the old minus the new when lowering (the dropped keys would have gone
+  there). At most one change per round.
+- Smoothing snaps on any change of round, including a round taken back: a
+  glide from the start drew the opponent up to 250 px off.
+- The sweeps are `--adaptive` (not `--rollback`), into
+  `docs/data/step16-network.csv` and `step16-duels.csv`; budget 6 was added
+  (delay 0 at every ping measured), and 150/150 plus 30/200 both ways.
+- The replays were not timed: adaptive's rollbacks are never deeper than
+  rollback's at delay 0, which step 7 timed.
+
 **Question.** Rollback is the fair method here: no hit behind cover, rounds
 even. Its costs: own keys 2 ticks late, about 290 opponent jumps per match
 with random bots, and 17 to 27% of what a screen shows on target refused in
@@ -342,6 +365,8 @@ real rollback games use, each measured against what it costs.
 
 **Check.** The five CSVs unchanged with the defaults (`--delay 2`,
 `--smooth 0`).
+
+Done on 2026-12-21 (tasks 1 to 3; defaults unchanged, waiting for the user).
 
 ## Out of scope, noted so the work does not drift
 

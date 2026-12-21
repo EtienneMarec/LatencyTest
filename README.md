@@ -13,6 +13,9 @@ and measuring them under identical conditions:
 3. **Rollback**: no server; each player guesses the other's inputs, then rewinds
    and resimulates when the guess was wrong.
 
+A fourth, **adaptive**, is rollback whose input delay follows the measured ping
+and whose screen can glide the opponent after a correction (step 16).
+
 ## Done when
 
 At 150 ms round trip and 5% loss:
@@ -48,6 +51,7 @@ At 150 ms round trip and 5% loss:
 | 13 | The peeker's advantage in ms: how much later the holder's screen shows the peeker than the peeker's screen shows the holder | 704 bot duels in `peek` (23,582 rounds), remade byte for byte by four builds; prediction: 116 ms at 30/30, 250 ms at 150/150, the peeker's one way + server buffer + the holder's one way + interpolation to within a tick, 83 ms on a perfect network; 30/200 and 200/30 both 216 ms; rollback 0 ms at equal pings, 33 ms against the low-ping peer that time sync makes wait; [chart](docs/media/step13-peek.png) |
 | 14 | Losses in bursts and lag spikes in the simulated network; the longest time a screen goes without news of the opponent | 336 bot matches and 672 duels remade byte for byte; found and fixed a rollback hang: more than 7 lost messages in a row lost inputs for good, so messages now carry an acknowledgement and resend what is missing; a stall freezes the opponent for its length under naive and prediction, longer under rollback (781 ms for 500 ms), which also freezes the player's own circle; bursts of 8 at the same 5% freeze 513 ms on average; [chart](docs/media/step14-spikes.png), [video](docs/media/step14-spike.mp4) |
 | 15 | A space-time diagram of one shot: every packet, when it was sent and read, lost or copied | `latency_hit_tool --trace` records one match's packets and screens (packets are numbered while tracing, so two with the same bytes are told apart; the match is unchanged); `scripts/timeline.py` draws the step 12 shot under `present`, `rewind` and rollback; its ticks match `--hits` and the step 12 video; [diagram](docs/media/step15-rewind.png), [section below](#hit-registration) |
+| 16 | A fourth method, adaptive: rollback whose input delay is the measured one-way trip minus a guess budget, changed only during round-start freezes, with optional smoothing of corrections; rollback itself unchanged | 1,280 bot matches and 2,520 duels remade byte for byte, no desync; same hashes over UDP (12 matches); the delay decides, not how it is chosen: adaptive lands on rollback's curve; in duels each tick of delay costs refused shots (150/150: 0% at delay 0, 14% at 2, 47% at 5), so up to 150/150 delay 0 with smoothing over 3 ticks does best (at most 1.5% refused, no hit behind cover; at 150/150 opponent jumps go from 308 to 54 a match); [chart](docs/media/step16-adaptive.png) |
 
 ## Hit registration
 
@@ -146,7 +150,7 @@ build/msvc/src/app/Release/latency_app.exe
 The window shows both players' screens side by side, and for each player the
 delay between a key and the screen. Hollow circles mark where the players really
 are: on the server, or with rollback, in the game played with every key so far.
-Network conditions and the method (`naive`, `prediction` or `rollback`) are
+Network conditions and the method (`naive`, `prediction`, `rollback` or `adaptive`) are
 options, the defaults being the target conditions and prediction (`--help` lists
 them all):
 
