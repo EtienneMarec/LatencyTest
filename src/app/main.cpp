@@ -15,6 +15,7 @@
 #include "app/online.hpp"
 #include "app/tick_clock.hpp"
 #include "app/view.hpp"
+#include "bots/aimer.hpp"
 #include "bots/duelist.hpp"
 #include "bots/random_inputs.hpp"
 #include "cli/options.hpp"
@@ -89,15 +90,16 @@ double mean_ms(const std::vector<int>& delays) {
     return delays.empty() ? 0.0 : total / static_cast<double>(delays.size());
 }
 
+// keys[side]: the keys the player shown on that side pressed.
 void draw(const std::array<View, 2>& views, const cli::Options& options, bool finished,
-          const sim::Inputs& pressed) {
+          const std::array<sim::PlayerInput, 2>& keys) {
     ClearBackground(DARKGRAY);
     for (int side = 0; side < 2; ++side) {
         const View& view = views[side];
         const methods::Session& game = *view.game;
         const int viewer = view.viewer;
         const int left = side * (kViewWidth + kGap);
-        draw_view(view, left, finished, pressed[viewer]);
+        draw_view(view, left, finished, keys[side]);
 
         const int x = left + 10;
         // What this player sees: their own keys, and the opponent's.
@@ -151,6 +153,7 @@ struct Arguments {
     methods::Method left = methods::Method::kNaive;
     const char* frames = nullptr;  // Directory for one image per tick, or nullptr.
     bool duel = false;             // Both players are duelist bots, instant shots.
+    bool aim = false;              // Both players are aiming bots, one pair per game.
     std::uint32_t from = 1;        // The first tick --frames saves.
     std::uint32_t ticks = kFrameTicks;  // How many ticks --frames saves.
     cli::Options network;
@@ -167,6 +170,11 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
         }
         if (name == "--duel") {
             result.duel = true;
+            arguments = arguments.subspan(1);
+            continue;
+        }
+        if (name == "--aim") {
+            result.aim = true;
             arguments = arguments.subspan(1);
             continue;
         }
@@ -229,6 +237,10 @@ std::optional<Arguments> parse_arguments(std::span<const char* const> arguments)
     if (result.duel && (result.mode != Mode::kPlay || result.compare)) {
         return std::nullopt;
     }
+    // Aiming bots play both seats: not with recorded keys, nor with the duelists.
+    if (result.aim && (result.mode != Mode::kPlay || result.duel)) {
+        return std::nullopt;
+    }
     const auto network = cli::parse_options(arguments);
     if (!network) {
         return std::nullopt;
@@ -248,13 +260,16 @@ int main(int argc, char** argv) {
     if (!arguments) {
         std::fprintf(stderr,
                      "usage: latency_app [--record <file> | --replay <file> | --smoke <image.png>]\n"
-                     "                   [--compare [--left <method>]] [--duel]\n"
+                     "                   [--compare [--left <method>]] [--duel | --aim]\n"
                      "                   [--frames <directory> [--from <tick>] [--ticks <n>]]\n"
                      "                   [options]\n"
                      "       latency_app --udp ...  (latency_app --udp alone for help)\n"
                      "  --compare  Blue's screen with the --left method (naive), and with --method\n"
                      "  --duel     both players are the duelist bots of latency_hit_tool, with\n"
                      "             instant shots: the same match as latency_hit_tool's\n"
+                     "  --aim      both players are the aiming bots of latency_delay_tool --aim: the\n"
+                     "             same match as latency_delay_tool's; with --compare each method\n"
+                     "             has its own bots, so the keys differ as a human's would\n"
                      "  --frames   saves one image per tick, from tick --from (1) for --ticks\n"
                      "             ticks (%u), then exits\n%s",
                      kFrameTicks,
@@ -334,6 +349,10 @@ int main(int argc, char** argv) {
     // network: the result differs from the recording as soon as there is delay.
     bots::RandomInputs bots(kSmokeSeed);
     bots::Duelist duelists(options.seed);  // Drawn from the match seed, as in latency_hit_tool.
+    // With --aim, each game has its own aiming bots, with latency_delay_tool's
+    // seed, looking at that game's screens: each game is the match
+    // latency_delay_tool --aim plays with the same options.
+    std::vector<bots::Aimer> aimers(games.size(), bots::Aimer(kSmokeSeed));
     recording.rules = options.settings.rules;
     sim::State without_network = sim::initial_state(options.settings.rules);
     const auto pressed_keys = [&]() -> sim::Inputs {
@@ -344,6 +363,9 @@ int main(int argc, char** argv) {
         }
         if (arguments->duel) {
             return duelists.next({&game.screen(0), &game.screen(1)});
+        }
+        if (arguments->aim) {
+            return {};  // Each game's bots choose its keys.
         }
         if (mode == Mode::kSmoke || frames) {
             return bots.next();
@@ -363,6 +385,7 @@ int main(int argc, char** argv) {
     app::TickClock clock;
     bool ok = true;
     sim::Inputs pressed{};
+    std::vector<sim::Inputs> keys(games.size());  // What each game was given this tick.
     std::uint32_t frame = 0;
     auto previous = std::chrono::steady_clock::now();
     while (!WindowShouldClose()) {
@@ -381,8 +404,15 @@ int main(int argc, char** argv) {
                 without_network = sim::step(without_network, pressed);
                 recording.add(pressed, without_network);
             }
-            for (const auto& each : games) {
-                each->tick(pressed);
+            for (std::size_t index = 0; index < games.size(); ++index) {
+                methods::Session& each = *games[index];
+                // As latency_delay_tool: after the end, the last keys stay held.
+                if (!arguments->aim) {
+                    keys[index] = pressed;
+                } else if (!sim::match_over(each.true_state())) {
+                    keys[index] = aimers[index].next({&each.screen(0), &each.screen(1)});
+                }
+                each.tick(keys[index]);
             }
             for (View& view : views) {
                 view.tracers.remember(view.game->screen(view.viewer));
@@ -391,7 +421,12 @@ int main(int argc, char** argv) {
 
         const bool last = fixed_steps && finished();
         BeginDrawing();
-        draw(views, options, finished(), pressed);
+        // In --compare each side shows its own game, else both show game 0.
+        std::array<sim::PlayerInput, 2> shown{};
+        for (std::size_t side = 0; side < shown.size(); ++side) {
+            shown[side] = keys[arguments->compare ? side : 0][static_cast<std::size_t>(views[side].viewer)];
+        }
+        draw(views, options, finished(), shown);
         // Named by tick, as latency_hit_tool --hits numbers its events.
         if (frames && frame < game.elapsed_ticks()) {
             frame = game.elapsed_ticks();
