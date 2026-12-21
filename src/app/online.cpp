@@ -108,7 +108,7 @@ void draw(const online::PeerLink& link, const online::Config& config, sim::Playe
     const net::Conditions& c = config.conditions;
     DrawText(TextFormat("added: round trip %.0f ms, loss %d%%; delay %d, limit %d",
                         static_cast<double>(c.latency.count()) * 2.0 / 1000.0, c.loss_percent,
-                        config.settings.input_delay_ticks, config.settings.rollback_limit),
+                        peer.input_delay(), config.settings.rollback_limit),
              10, kViewHeight + 6, 20, RAYWHITE);
     const std::optional<std::uint32_t> desync = peer.desync_tick();
     DrawText(TextFormat("tick %u, confirmed %u, %s", seen.tick, peer.confirmed_tick(),

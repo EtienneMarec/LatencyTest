@@ -2471,3 +2471,19 @@ plays a different sequence of keys from tick 61 on, and drifted away.
 
 Not done: no fix was tried. Any fix changes adaptive's matches with bullets,
 and so the step 16 data, which must not change unasked.
+
+## 2026-12-21: the window shows each peer's own delay
+
+The window's status line printed the `--delay` setting under both views,
+so `delay 2` stood under adaptive after it had gone to 0, and under naive
+and prediction, which have no input delay (step 8, task 2). The delay now
+sits in each view's title, read from the peer at that tick, for rollback
+and adaptive only ("Blue's screen, adaptive, delay 0"); the status line no
+longer prints it. `latency_peer` prints its peer's delay in the same way.
+
+Checked: `latency_app --compare --aim --left rollback --method adaptive`
+shows both at delay 2 at tick 30, then rollback 2 and adaptive 0 at tick
+90. The `--smoke` image changes (284814dbd879f37f to 1c52f2d475035d1f in
+the first 16 hex characters of its SHA-256), as its status line lost the
+setting. Not checked: `latency_peer`'s window. The step 8 video and still
+frame were made before and still show `delay 2` in the status line.

@@ -58,12 +58,18 @@ void draw_view(const View& view, int left, bool finished, sim::PlayerInput keys)
     begin_view(left);
     draw_state(seen, &real);
     view.tracers.draw(seen);
-    const char* title = view.label != nullptr
-                            ? TextFormat("%s's screen, %s", kPlayerNames[viewer], view.label)
-                        : view.method != nullptr
-                            ? TextFormat("%s's screen, %s", kPlayerNames[viewer], view.method)
-                            : TextFormat("%s's screen", kPlayerNames[viewer]);
-    draw_header(title, viewer, keys, seen);
+    std::string title = std::string(kPlayerNames[viewer]) + "'s screen";
+    if (view.label != nullptr) {
+        title += std::string(", ") + view.label;
+    } else if (view.method != nullptr) {
+        title += std::string(", ") + view.method;
+    }
+    // The delay this peer plays with now: adaptive changes it during the
+    // match, so the --delay setting is only where it starts.
+    if (methods::peer_to_peer(game.settings().method)) {
+        title += TextFormat(", delay %d", game.peer(viewer).input_delay());
+    }
+    draw_header(title.c_str(), viewer, keys, seen);
     // Ticks ahead of the real game (+) or behind it (-).
     const methods::Screen& screen = game.view(viewer);
     const auto from_real = [&](std::uint32_t tick) {
@@ -126,22 +132,21 @@ void draw(const std::array<View, 2>& views, const cli::Options& options, bool fi
     if (cli::same_network(options)) {
         const net::Conditions& conditions = options.conditions[0];
         DrawText(TextFormat("round trip %.0f ms, jitter %.0f ms, loss %d%%, duplicates %d%%, "
-                            "reordered %d%%, seed %llu, buffer %d, interp %d, delay %d",
+                            "reordered %d%%, seed %llu, buffer %d, interp %d",
                             round_trip(conditions),
                             static_cast<double>(conditions.jitter.count()) / 1000.0,
                             conditions.loss_percent, conditions.duplicate_percent,
                             conditions.reorder_percent,
                             static_cast<unsigned long long>(options.seed), settings.buffer_ticks,
-                            settings.interpolation_ticks, settings.input_delay_ticks),
+                            settings.interpolation_ticks),
                  10, kViewHeight + 6, 20, RAYWHITE);
     } else {
         const auto& [blue, red] = options.conditions;
         DrawText(TextFormat("blue: round trip %.0f ms, loss %d%%; red: round trip %.0f ms, "
-                            "loss %d%%; seed %llu, buffer %d, interp %d, delay %d",
+                            "loss %d%%; seed %llu, buffer %d, interp %d",
                             round_trip(blue), blue.loss_percent, round_trip(red),
                             red.loss_percent, static_cast<unsigned long long>(options.seed),
-                            settings.buffer_ticks, settings.interpolation_ticks,
-                            settings.input_delay_ticks),
+                            settings.buffer_ticks, settings.interpolation_ticks),
                  10, kViewHeight + 6, 20, RAYWHITE);
     }
 }
