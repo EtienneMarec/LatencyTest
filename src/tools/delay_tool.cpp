@@ -18,6 +18,13 @@
 // each peer ended with, the round trip it measured and how far glides showed
 // the opponent from their place.
 //
+// With --bandwidth, plays naive, prediction, rollback and adaptive (default
+// settings) at round trips of 30, 100, 150 and 200 ms and losses of 0, 5 and
+// 10% (the target jitter, copies and reordering), seeds 1 to 8, both kinds of
+// bots, and prints other rows: one per player, what they sent (up) and were
+// sent (down) until the match ended, in packets and bytes as the protocol
+// encodes them, and per second with and without the IPv4 and UDP headers.
+//
 // --timing <file> also writes how long each machine worked per tick, as CSV.
 // Those times change from one run to the next; the main CSV does not.
 //
@@ -83,6 +90,8 @@ std::vector<AdaptiveCell> adaptive_cells() {
     return cells;
 }
 constexpr int kAdaptiveRoundTrips[] = {30, 100, 150, 200};
+// The networks of --bandwidth: the round trips of --adaptive, by loss.
+constexpr int kBandwidthLosses[] = {0, 5, 10};
 
 // Enough for the last packets to arrive once the match is over.
 constexpr int kDrainTicks = 120;
@@ -344,6 +353,53 @@ void play(const cli::Options& options, bool aim, std::ostream* timing = nullptr,
     }
 }
 
+constexpr const char* kBandwidthHeader =
+    "rtt_ms,jitter_ms,loss_percent,seed,bots,method,delay_ticks,player,match_ticks,"
+    "up_packets,up_bytes,up_largest_bytes,up_packets_per_s,up_bytes_per_s,up_wire_bytes_per_s,"
+    "down_packets,down_bytes,down_largest_bytes,down_packets_per_s,down_bytes_per_s,"
+    "down_wire_bytes_per_s\n";
+
+// One match; two rows, one per player. Counts stop when the match ends: the
+// ticks played after it, to drain the network, would only add what is sent
+// while nobody plays.
+void play_bandwidth(const cli::Options& options, bool aim) {
+    methods::Session game(options.conditions[0], options.seed, options.settings);
+    bots::RandomInputs random_bots(kBotSeed);
+    bots::Aimer aimers(kBotSeed);
+    long long ticks = 0;
+    while (!sim::match_over(game.true_state())) {
+        game.tick(aim ? aimers.next({&game.screen(0), &game.screen(1)}) : random_bots.next());
+        ++ticks;
+    }
+    const methods::Settings& settings = options.settings;
+    const bool peers = methods::peer_to_peer(settings.method);
+    const double seconds = static_cast<double>(ticks) / sim::kTicksPerSecond;
+    const net::Conditions& c = options.conditions[0];
+    constexpr const char* kPlayers[] = {"blue", "red"};
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        // With rollback, a peer sends to the other; otherwise to the server.
+        const int other = peers ? 1 - player : methods::Session::kServerMachine;
+        const methods::Traffic& up = game.traffic(player, other);
+        const methods::Traffic& down = game.traffic(other, player);
+        const std::string delay = peers ? std::to_string(settings.input_delay_ticks) : "";
+        std::printf("%.0f,%.0f,%d,%llu,%s,%s,%s,%s,%lld,"
+                    "%lld,%lld,%lld,%.1f,%.1f,%.1f,%lld,%lld,%lld,%.1f,%.1f,%.1f\n",
+                    static_cast<double>(c.latency.count()) * 2.0 / 1000.0,
+                    static_cast<double>(c.jitter.count()) / 1000.0, c.loss_percent,
+                    static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
+                    methods::name(settings.method), delay.c_str(), kPlayers[player], ticks,
+                    static_cast<long long>(up.packets), static_cast<long long>(up.bytes),
+                    static_cast<long long>(up.largest), static_cast<double>(up.packets) / seconds,
+                    static_cast<double>(up.bytes) / seconds,
+                    static_cast<double>(up.wire_bytes()) / seconds,
+                    static_cast<long long>(down.packets), static_cast<long long>(down.bytes),
+                    static_cast<long long>(down.largest),
+                    static_cast<double>(down.packets) / seconds,
+                    static_cast<double>(down.bytes) / seconds,
+                    static_cast<double>(down.wire_bytes()) / seconds);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -353,6 +409,7 @@ int main(int argc, char** argv) {
     bool grid = false;
     bool spikes = false;
     bool adaptive = false;
+    bool bandwidth = false;
     bool aim = false;
     const char* timing_path = nullptr;
     bool ok = true;
@@ -366,6 +423,8 @@ int main(int argc, char** argv) {
             spikes = true;
         } else if (flag == "--adaptive") {
             adaptive = true;
+        } else if (flag == "--bandwidth") {
+            bandwidth = true;
         } else if (flag == "--aim") {
             aim = true;
         } else if (flag == "--timing") {
@@ -381,11 +440,13 @@ int main(int argc, char** argv) {
         arguments = arguments.subspan(1);
     }
     const auto options = cli::parse_options(arguments);
-    if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) > 1 ||
+    if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) +
+                (bandwidth ? 1 : 0) > 1 ||
+        (bandwidth && timing_path != nullptr) ||
         !cli::same_network(*options)) {
         std::fprintf(stderr,
-                     "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive] [--aim] [--timing <file>]\n"
-                     "       [options]\n"
+                     "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive | --bandwidth] [--aim]\n"
+                     "       [--timing <file>] [options]\n"
                      "  (one network for both players: the network options take one value)\n"
                      "  --grid    every method, round trip and loss of the measures, seeds 1 to 8,\n"
                      "            random and aiming bots (--aim and --seed are then ignored)\n"
@@ -394,6 +455,9 @@ int main(int argc, char** argv) {
                      "  --adaptive  prediction, rollback with delays 0 to 3, adaptive with guess\n"
                      "            budgets 0 to 3 and 6 and smoothing 0, 3 and 6, at 30, 100, 150 and\n"
                      "            200 ms round trip, seeds 1 to 8, both kinds of bots\n"
+                     "  --bandwidth  naive, prediction, rollback and adaptive at 30, 100, 150 and\n"
+                     "            200 ms round trip, 0, 5 and 10%% loss, seeds 1 to 8, both kinds of\n"
+                     "            bots: what each player sent and received (not with --timing)\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
         return 2;
@@ -406,6 +470,33 @@ int main(int argc, char** argv) {
         timing_file << kTimingHeader;
     }
 
+    if (bandwidth) {
+        std::printf("%s", kBandwidthHeader);
+        constexpr methods::Method kMethods[] = {methods::Method::kNaive,
+                                                methods::Method::kPrediction,
+                                                methods::Method::kRollback,
+                                                methods::Method::kAdaptive};
+        for (const methods::Method method : kMethods) {
+            for (const int loss : kBandwidthLosses) {
+                for (const int rtt : kAdaptiveRoundTrips) {
+                    for (const bool aiming : {false, true}) {
+                        for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                            cli::Options cell = *options;
+                            cell.settings.method = method;
+                            for (net::Conditions& c : cell.conditions) {
+                                c = net::kTargetConditions;
+                                c.loss_percent = loss;
+                                c.latency = std::chrono::microseconds(rtt * 500);
+                            }
+                            cell.seed = seed;
+                            play_bandwidth(cell, aiming);
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
+    }
     std::printf("rtt_ms,jitter_ms,loss_percent,seed,bots,method,buffer_ticks,interp_ticks,bullets,"
                 "changes,unmeasured,"
                 "own_expected_ms,own_median_ms,own_mean_ms,own_p95_ms,own_max_ms,"

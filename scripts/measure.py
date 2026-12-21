@@ -39,6 +39,10 @@ method (guess budgets and smoothing), random bots and duels, into
 docs/data/step16-network.csv and docs/data/step16-duels.csv (the same bytes
 every run), and draws docs/media/step16-adaptive.png;
 scripts/adaptive_table.py prints the tables.
+
+Step 17: counts what each player sends and is sent under every method into
+docs/data/step17-bandwidth.csv (the same bytes every run) and draws
+docs/media/step17-bandwidth.png; scripts/bandwidth_table.py prints the tables.
 """
 
 import argparse
@@ -66,6 +70,7 @@ SPIKE_NETWORK = DATA / "step14-network.csv"
 SPIKE_DUELS = DATA / "step14-duels.csv"
 ADAPTIVE_NETWORK = DATA / "step16-network.csv"
 ADAPTIVE_DUELS = DATA / "step16-duels.csv"
+BANDWIDTH = DATA / "step17-bandwidth.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -116,6 +121,7 @@ def measure():
             DATA / f"step15-{name}.csv")
     run([TOOLS / "latency_delay_tool.exe", "--adaptive"], ADAPTIVE_NETWORK)
     run([TOOLS / "latency_hit_tool.exe", "--adaptive"], ADAPTIVE_DUELS)
+    run([TOOLS / "latency_delay_tool.exe", "--bandwidth"], BANDWIDTH)
 
 
 def read(path):
@@ -266,6 +272,7 @@ def plot():
     plot_peek(plt)
     plot_spikes(plt)
     plot_adaptive(plt)
+    plot_bandwidth(plt)
     for name, _, _, title in TRACES:
         run([sys.executable, ROOT / "scripts" / "timeline.py", DATA / f"step15-{name}.csv",
              MEDIA / f"step15-{name}.png", "--title", title, "--rtt", "30,200"])
@@ -605,6 +612,113 @@ def plot_adaptive(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.05, 1, 0.95))
     path = MEDIA / "step16-adaptive.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+# Bytes of each message without its inputs, from the layouts in
+# src/protocol/messages.cpp, and what each input adds.
+KEYS_FIXED_BYTES = 10      # kind, tick, count, server tick
+KEYS_PER_TICK_BYTES = 7    # input (3) and its view tick (4)
+STATE_FIXED_BYTES = 15     # kind, input tick and input per player
+PEER_FIXED_BYTES = 24      # kind, tick, count, advantage, hash tick, hash, ack, resends
+PEER_PER_TICK_BYTES = 3
+HEADER_BYTES = 28          # IPv4 without options and UDP
+
+
+def plot_bandwidth(plt):
+    """Bytes a second per player by round trip at 5% loss, and what makes the
+    mean packet at the target conditions."""
+    rows = read(BANDWIDTH)
+    methods = METHODS + ["adaptive"]
+    colors = dict(COLORS, adaptive=ADAPTIVE_COLOR)
+    labels = dict(LABELS, adaptive="Adaptive")
+    trips = [30, 100, 150, 200]
+
+    def select(method, loss, rtt):
+        return [row for row in rows if row["method"] == method
+                and int(row["loss_percent"]) == loss and int(row["rtt_ms"]) == rtt]
+
+    def mean_packet(method, way):
+        cell = select(method, 5, 150)
+        return sum(int(row[f"{way}_bytes"]) for row in cell) / sum(
+            int(row[f"{way}_packets"]) for row in cell)
+
+    figure, panels = plt.subplots(1, 3, figsize=(15, 5.2),
+                                  gridspec_kw={"width_ratios": [1, 1, 1.35]})
+    for ax, way, title in ((panels[0], "up", "What a player sends"),
+                           (panels[1], "down", "What a player is sent")):
+        for method in methods:
+            ys = [statistics.mean(float(row[f"{way}_wire_bytes_per_s"])
+                                  for row in select(method, 5, rtt)) / 1000 for rtt in trips]
+            dashed = method in ("prediction", "adaptive")
+            ax.plot(trips, ys, color=colors[method], marker="o", markersize=5,
+                    linewidth=1.6, linestyle="--" if dashed else "-",
+                    markerfacecolor="white" if dashed else colors[method],
+                    label=labels[method])
+        ax.set_xticks(trips)
+        ax.set_xlabel("round trip (ms)", fontsize=8.5, color=TEXT_SECONDARY)
+        ax.set_ylim(0, 8.5)
+        ax.set_title(title, fontsize=10, color=TEXT)
+        style(ax)
+    panels[0].set_ylabel("kB a second on the wire, per player", fontsize=10, color=TEXT)
+    panels[0].legend(frameon=False, fontsize=8.5, loc="lower right")
+
+    # Mean packet at 150 ms and 5% loss, cut into its parts.
+    ax = panels[2]
+    bars = []
+    for method in ("naive", "prediction"):
+        keys = mean_packet(method, "up")
+        bars.append((f"{labels[method]}, keys up", [
+            ("IPv4 and UDP headers", HEADER_BYTES), ("message fields", KEYS_FIXED_BYTES),
+            ("8 ticks of keys", 8 * 3), ("8 view ticks", 8 * 4),
+            ("shot claims, resent keys", keys - KEYS_FIXED_BYTES - 8 * KEYS_PER_TICK_BYTES)]))
+        state = mean_packet(method, "down")
+        bars.append((f"{labels[method]}, states down", [
+            ("IPv4 and UDP headers", HEADER_BYTES), ("message fields", STATE_FIXED_BYTES),
+            ("the game state", state - STATE_FIXED_BYTES)]))
+    for method in ("rollback", "adaptive"):
+        peer = mean_packet(method, "up")
+        bars.append((f"{labels[method]}, keys each way", [
+            ("IPv4 and UDP headers", HEADER_BYTES), ("message fields", PEER_FIXED_BYTES),
+            ("8 ticks of keys", 8 * PEER_PER_TICK_BYTES),
+            ("shot claims, resent keys", peer - PEER_FIXED_BYTES - 8 * PEER_PER_TICK_BYTES)]))
+    parts = {"IPv4 and UDP headers": "#c8c8c8", "message fields": "#8a8a8a",
+             "8 ticks of keys": "#257de0", "8 view ticks": "#8fbcf0",
+             "shot claims, resent keys": "#f47230", "the game state": "#00b894"}
+    for y, (_, pieces) in enumerate(reversed(bars)):
+        left = 0.0
+        for part, size in pieces:
+            ax.barh(y, size, left=left, color=parts[part], height=0.62)
+            if size >= 9:
+                ax.text(left + size / 2, y, f"{size:.0f}", ha="center", va="center",
+                        fontsize=7.5, color=TEXT)
+            left += size
+        ax.text(left + 2, y, f"{left:.0f} B", va="center", fontsize=8, color=TEXT)
+    ax.set_yticks(range(len(bars)), [name for name, _ in reversed(bars)], fontsize=8.5)
+    ax.set_xlim(0, 200)
+    ax.set_xlabel("bytes, mean packet at 150 ms and 5% loss", fontsize=8.5,
+                  color=TEXT_SECONDARY)
+    ax.set_title("What a packet is made of", fontsize=10, color=TEXT)
+    style(ax)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", color=GRID_LINE, linewidth=1)
+    ax.legend([plt.Rectangle((0, 0), 1, 1, color=color) for color in parts.values()],
+              list(parts), frameon=False, fontsize=7.5, loc="lower right")
+    figure.suptitle("Bandwidth: 60 packets a second each way, under every method",
+                    x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("Means of seeds 1 to 8, random and aiming bots and both players, 5% loss, target "
+            "jitter; 0 and 10% loss move no point by more than 1%. Prediction sends what naive "
+            "sends (its line covers naive's up); adaptive what rollback sends. With rollback, "
+            "a peer sends again the keys the other has not acknowledged yet: they grow with "
+            "the round trip. Message parts are worked out from the layouts in "
+            "src/protocol/messages.cpp; the orange and green parts are the rest of the mean "
+            "packet. Data: docs/data/step17-bandwidth.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 200), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.07, 1, 0.94))
+    path = MEDIA / "step17-bandwidth.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")
