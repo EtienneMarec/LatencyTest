@@ -98,9 +98,6 @@ peeker's advantage and the reading notes against the measures are in
   numbers.
 - Run the UDP matches between two machines on different networks.
 - Give the game a heavier state, to find how deep a rollback can go in 16 ms.
-- Stop adaptive from dropping keys with slow bullets: when it lowers its
-  delay from 2 to 0 at 1 s, the keys pressed in the next 2 ticks are never
-  played ([journal](docs/journal.md#2026-12-21-adaptive-drops-two-keys-a-match-with-slow-bullets)).
 
 ## Build and run
 

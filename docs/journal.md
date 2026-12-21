@@ -2557,3 +2557,46 @@ measured. At delay 3 the same split shows more sharply: random 118 to 112
 jumps a screen, duels 272 to 0.
 
 No change to the game, the methods or the data.
+
+## 2026-12-21: adaptive lowers its delay without losing keys
+
+The fix for the entry "adaptive drops two keys a match with slow bullets".
+With slow bullets, adaptive still chooses its delay once, after one second,
+and still raises it at once (repeating keys loses none). It now lowers it
+**one tick at a time, each at a tick whose keys repeat the last keys
+taken**: the keys pressed then would go to a tick that already holds the
+same keys, so the dropped keys are a copy of keys that are played. No tick
+is ever given other keys than its first ones, so both peers still play the
+same inputs. Instant shots keep their rule (changes during the round-start
+freeze, where keys are ignored).
+
+**The risk, measured first.** If the keys never repeat, the delay never
+comes down. With a temporary print, at the target conditions, seeds 1 to 8:
+random bots go from 2 to 1 at tick 61 and to 0 at 62, as before; aiming bots
+the same for Blue and one tick later for Red (62 and 63). A first try said
+the aiming bots never lowered: the command was wrong (`latency_delay_tool`
+wants `--aim` before the other options, or prints its usage and exits 1).
+
+**Checked.**
+
+- The test of the old entry is turned around (`tests/adaptive_test.cpp`,
+  "with slow bullets, lowering the delay loses no key"): Blue pressing a new
+  key at every tick keeps the delay at 2 and loses no key; holding each key
+  4 ticks, the delay goes to 0 and every key is played; rollback loses none.
+- All four builds without a warning; `ctest` passes on all four presets.
+- `scripts/measure.py`: every file in `docs/data` is byte for byte the same
+  (step 7 timing files restored, `step7-grid.csv` differs by its line ends
+  only), except `step16-network.csv`: 426 of its 1,280 rows, all adaptive
+  rows where the delay goes down. `step16-duels.csv` does not change (duels
+  use instant shots). In the changed rows: the count of delay changes
+  (2 to 4 a match where the delay drops by 2), and with aiming bots the
+  opponent's key delay by at most 0.1 ms on average and a few jumps; no
+  `server_hits`, own key delay or desync moves. With random bots the old
+  rule had in fact dropped copies: their keys last about 20 ticks. The
+  README's table and the step 16 tables differ by at most 3 jumps a match
+  and 0.1 px; `docs/media/step16-adaptive.png` is redrawn. New reference:
+  `step16-network.csv` 4fb861a54738c5ec (first 16 hex characters of its
+  SHA-256, CRLF as written); `step16-duels.csv` stays 7ac0ae1376fe1277.
+- Real UDP: `scripts/udp_proof.ps1 -Network "--method adaptive --weapon
+  bullets"`, 6 matches, same hashes on all 3,600 ticks; each peer ends at
+  delay 0 after 2 changes.
