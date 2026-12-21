@@ -453,11 +453,26 @@ constexpr const char* kRouteHeader =
     "window_s,own_changes,own_mean_ms,own_p95_ms,opp_changes,opp_mean_ms,opp_p95_ms,own_jumps,"
     "opp_jumps,missing_inputs,limit_waits,rollbacks,delay_blue,delay_red,round_trip_median_ms\n";
 
+// Step 20: the methods with a server, with step 18's columns that mean
+// something for them, plus the frames without the opponent's state and what
+// Pace::kFollow did: keys waited for and skipped by the server, ticks the
+// opponent was held back and stepped forward on the clients' screens.
+// change_s is empty when the round trip does not change.
+constexpr const char* kPaceHeader =
+    "rtt_from_ms,rtt_to_ms,change_s,loss_percent,seed,bots,method,pace,window_start_s,"
+    "window_s,own_changes,own_mean_ms,own_p95_ms,opp_changes,opp_mean_ms,opp_p95_ms,own_jumps,"
+    "opp_jumps,missing_inputs,opp_holds,server_waits,server_skips,opp_waits,opp_steps,"
+    "round_trip_median_ms\n";
+
+constexpr Route kPaceRoutes[] = {{50, 200}, {200, 50}, {50, 50}, {150, 150}, {200, 200}};
+
 // One match, cut in windows of window_ticks of the network's clock; one row
 // per window, with what was measured in it: a key's delays count in the
 // window where the screen showed it. The last window ends with the match,
 // and also holds what was measured while the network drained.
-void play_route(const cli::Options& options, bool aim, const Route& route, int window_ticks) {
+// With `paces`, the columns of kPaceHeader instead of kRouteHeader.
+void play_route(const cli::Options& options, bool aim, const Route& route, int window_ticks,
+                bool paces = false) {
     methods::Session game(options.conditions[0], options.seed, options.settings);
     bots::RandomInputs random_bots(kBotSeed);
     bots::Aimer aimers(kBotSeed);
@@ -474,6 +489,11 @@ void play_route(const cli::Options& options, bool aim, const Route& route, int w
         int opponent_jumps = 0;
         int missing = 0;
         int limit_waits = 0;
+        int opponent_holds = 0;
+        int server_waits = 0;
+        int server_skips = 0;
+        int opponent_waits = 0;
+        int opponent_steps = 0;
     };
     const auto mark = [&] {
         Mark now;
@@ -489,6 +509,11 @@ void play_route(const cli::Options& options, bool aim, const Route& route, int w
             now.opponent_jumps += metrics.opponent_jumps;
             now.missing += game.server_metrics(player).missing_inputs;
             now.limit_waits += client.limit_waits;
+            now.opponent_holds += client.opponent_holds;
+            now.server_waits += game.server_metrics(player).pace_holds;
+            now.server_skips += game.server_metrics(player).pace_skips;
+            now.opponent_waits += client.pace_holds;
+            now.opponent_steps += client.pace_steps;
         }
         return now;
     };
@@ -519,6 +544,28 @@ void play_route(const cli::Options& options, bool aim, const Route& route, int w
         const Summary own_delay = summarize(own, tick_ms);
         const Summary opponent_delay = summarize(opponent, tick_ms);
         const Summary trip = summarize(trips, tick_ms);
+        if (paces) {
+            const std::string change =
+                route.from_ms != route.to_ms ? std::to_string(kRouteChangeSeconds) : "";
+            std::printf("%d,%d,%s,%d,%llu,%s,%s,%s,%g,%g,%zu,%.1f,%.1f,%zu,%.1f,%.1f,%d,%d,%d,%d,"
+                        "%d,%d,%d,%d,%.1f\n",
+                        route.from_ms, route.to_ms, change.c_str(), c.loss_percent,
+                        static_cast<unsigned long long>(options.seed), aim ? "aim" : "random",
+                        methods::name(settings.method), methods::name(settings.pace),
+                        static_cast<double>(window_start) / sim::kTicksPerSecond,
+                        static_cast<double>(end - window_start) / sim::kTicksPerSecond, own_count,
+                        own_delay.mean, own_delay.p95, opponent_count, opponent_delay.mean,
+                        opponent_delay.p95, now.own_jumps - start.own_jumps,
+                        now.opponent_jumps - start.opponent_jumps, now.missing - start.missing,
+                        now.opponent_holds - start.opponent_holds,
+                        now.server_waits - start.server_waits,
+                        now.server_skips - start.server_skips,
+                        now.opponent_waits - start.opponent_waits,
+                        now.opponent_steps - start.opponent_steps, trip.median);
+            start = now;
+            window_start = end;
+            return;
+        }
         std::string delays = ",";
         if (peers) {
             delays = std::to_string(game.peer(0).input_delay()) + "," +
@@ -578,6 +625,43 @@ void play_routes(const cli::Options& options, bool trace) {
                     cell.seed = seed;
                     play_route(cell, aiming, route,
                                (trace ? 1 : 5) * static_cast<int>(sim::kTicksPerSecond));
+                }
+            }
+        }
+    }
+}
+
+// With `trace`, prediction through the two route changes only, seed 1 and
+// random bots, by second.
+void play_paces(const cli::Options& options, bool trace) {
+    std::printf("%s", kPaceHeader);
+    for (const Route& route : kPaceRoutes) {
+        const bool changes = route.from_ms != route.to_ms;
+        for (const methods::Method method : {methods::Method::kNaive, methods::Method::kPrediction}) {
+            if (trace && (!changes || method != methods::Method::kPrediction)) {
+                continue;
+            }
+            for (const methods::Pace pace : {methods::Pace::kOnce, methods::Pace::kFollow}) {
+                for (const bool aiming : {false, true}) {
+                    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+                        if (trace && (aiming || seed > 1)) {
+                            continue;
+                        }
+                        cli::Options cell = options;
+                        cell.settings.method = method;
+                        cell.settings.pace = pace;
+                        for (net::Conditions& c : cell.conditions) {
+                            c = net::kTargetConditions;
+                            c.latency = std::chrono::microseconds(route.from_ms * 500);
+                            if (changes) {
+                                c.change_at = std::chrono::seconds(kRouteChangeSeconds);
+                                c.changed_latency = std::chrono::microseconds(route.to_ms * 500);
+                            }
+                        }
+                        cell.seed = seed;
+                        play_route(cell, aiming, route,
+                                   (trace ? 1 : 5) * static_cast<int>(sim::kTicksPerSecond), true);
+                    }
                 }
             }
         }
@@ -644,6 +728,8 @@ int main(int argc, char** argv) {
     bool histories = false;
     bool routes = false;
     bool route_trace = false;
+    bool paces = false;
+    bool pace_trace = false;
     bool budget = false;
     bool aim = false;
     const char* timing_path = nullptr;
@@ -666,6 +752,10 @@ int main(int argc, char** argv) {
             routes = true;
         } else if (flag == "--route-trace") {
             route_trace = true;
+        } else if (flag == "--paces") {
+            paces = true;
+        } else if (flag == "--pace-trace") {
+            pace_trace = true;
         } else if (flag == "--budget") {
             budget = true;
         } else if (flag == "--aim") {
@@ -685,12 +775,14 @@ int main(int argc, char** argv) {
     const auto options = cli::parse_options(arguments);
     if (!ok || !options || (sweep ? 1 : 0) + (grid ? 1 : 0) + (spikes ? 1 : 0) + (adaptive ? 1 : 0) +
                 (bandwidth ? 1 : 0) + (histories ? 1 : 0) + (routes ? 1 : 0) +
-                (route_trace ? 1 : 0) + (budget ? 1 : 0) > 1 ||
-        ((bandwidth || routes || route_trace) && timing_path != nullptr) ||
+                (route_trace ? 1 : 0) + (paces ? 1 : 0) + (pace_trace ? 1 : 0) +
+                (budget ? 1 : 0) > 1 ||
+        ((bandwidth || routes || route_trace || paces || pace_trace) && timing_path != nullptr) ||
         !cli::same_network(*options)) {
         std::fprintf(stderr,
                      "usage: latency_delay_tool [--sweep | --grid | --spikes | --adaptive | --bandwidth |\n"
-                     "       --histories | --routes | --route-trace | --budget] [--aim]\n"
+                     "       --histories | --routes | --route-trace | --paces | --pace-trace |\n"
+                     "       --budget] [--aim]\n"
                      "       [--timing <file>]\n"
                      "       [options]\n"
                      "  (one network for both players: the network options take one value)\n"
@@ -710,6 +802,11 @@ int main(int argc, char** argv) {
                      "            trip going from 50 to 200 ms at 20 s and back, seeds 1 to 8,\n"
                      "            both kinds of bots, by 5 s of match (not with --timing)\n"
                      "  --route-trace  the same, seed 1 and random bots, by second\n"
+                     "  --paces  naive and prediction with --pace once and follow, through the\n"
+                     "            same two changes and at a fixed 50, 150 and 200 ms, seeds 1 to\n"
+                     "            8, both kinds of bots, by 5 s (not with --timing)\n"
+                     "  --pace-trace  prediction through the two changes, seed 1 and random\n"
+                     "            bots, by second\n"
                      "  --budget  rollback at 100, 150 and 250 ms, 5%% loss, with lower limits or\n"
                      "            more input delay, seeds 1 to 8, both kinds of bots, and the\n"
                      "            frames that went back 1 to 8 ticks\n"
@@ -727,6 +824,10 @@ int main(int argc, char** argv) {
 
     if (routes || route_trace) {
         play_routes(*options, route_trace);
+        return 0;
+    }
+    if (paces || pace_trace) {
+        play_paces(*options, pace_trace);
         return 0;
     }
     if (bandwidth) {

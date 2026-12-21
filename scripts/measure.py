@@ -60,6 +60,12 @@ replay counts; scripts/crowd_table.py prints the tables. Then plays rollback
 at 100, 150 and 250 ms with lower rollback limits or more input delay into
 docs/data/step19-budget.csv (the same bytes every run);
 scripts/budget_table.py prints the tables.
+
+Step 20: plays naive and prediction, --pace once and follow, through step
+18's two route changes and at a fixed 50, 150 and 200 ms, by 5 s of match,
+into docs/data/step20-routes.csv, and prediction through the two changes by
+second into docs/data/step20-trace.csv (the same bytes every run), and draws
+docs/media/step20-pace.png; scripts/pace_table.py prints the tables.
 """
 
 import argparse
@@ -97,6 +103,8 @@ ROUTES = DATA / "step18-routes.csv"
 ROUTE_TRACE = DATA / "step18-trace.csv"
 CROWD_COST = DATA / "step19-cost.csv"
 BUDGET = DATA / "step19-budget.csv"
+PACES = DATA / "step20-routes.csv"
+PACE_TRACE = DATA / "step20-trace.csv"
 # Step 15: name, trace range, method options, title.
 SHOT = ["--arena", "crossing", "--rtt", "30,200", "--loss", "5", "--seed", "1"]
 TRACES = [
@@ -153,6 +161,8 @@ def measure():
     run([TOOLS / "latency_delay_tool.exe", "--route-trace"], ROUTE_TRACE)
     run([TOOLS / "latency_bench.exe", "--crowd"], CROWD_COST)
     run([TOOLS / "latency_delay_tool.exe", "--budget"], BUDGET)
+    run([TOOLS / "latency_delay_tool.exe", "--paces"], PACES)
+    run([TOOLS / "latency_delay_tool.exe", "--pace-trace"], PACE_TRACE)
 
 
 def read(path):
@@ -305,6 +315,7 @@ def plot():
     plot_adaptive(plt)
     plot_bandwidth(plt)
     plot_routes(plt)
+    plot_paces(plt)
     plot_crowd(plt)
     for name, _, _, title in TRACES:
         run([sys.executable, ROOT / "scripts" / "timeline.py", DATA / f"step15-{name}.csv",
@@ -828,6 +839,81 @@ def plot_routes(plt):
                 ha="left", va="bottom")
     figure.tight_layout(rect=(0, 0.06, 1, 0.95))
     path = MEDIA / "step18-routes.png"
+    figure.savefig(path, dpi=110, facecolor="white")
+    plt.close(figure)
+    print(f"wrote {path.relative_to(ROOT)}")
+
+
+def plot_paces(plt):
+    """Prediction through each route change, second by second, --pace once and
+    follow: the opponent's key delay, then the ticks follow has moved by."""
+    rows = read(PACE_TRACE)
+    color, dark, longest = COLORS["prediction"], "#8a3a10", 400
+
+    def series(route, pace):
+        return [row for row in rows if (int(row["rtt_from_ms"]), int(row["rtt_to_ms"])) == route
+                and row["pace"] == pace and float(row["window_s"]) == 1.0]
+
+    def seconds(cells):
+        return [float(row["window_start_s"]) + 1 for row in cells]
+
+    def delay(row):
+        """Nothing where no key was seen, or only copies of much older ones."""
+        value = float(row["opp_mean_ms"])
+        return value if int(row["opp_changes"]) and value <= longest else float("nan")
+
+    figure, panels = plt.subplots(2, 2, figsize=(14, 7.4), sharex=True, sharey="row",
+                                  gridspec_kw={"height_ratios": [1.4, 1]})
+    for column, route in enumerate([(50, 200), (200, 50)]):
+        top, bottom = panels[0][column], panels[1][column]
+        once, follow = series(route, "once"), series(route, "follow")
+        top.plot([0, 20, 20, 61], [route[0], route[0], route[1], route[1]], color=TEXT_SECONDARY,
+                 linewidth=1.2, linestyle=":", label="the network's round trip")
+        top.plot(seconds(once), [delay(row) for row in once], color="#8a8a8a", linewidth=2,
+                 linestyle="--", label="pace once")
+        top.plot(seconds(follow), [delay(row) for row in follow], color=color, linewidth=2,
+                 label="pace follow")
+        top.set_ylim(0, longest)
+        top.set_title(f"Round trip {route[0]} ms, then {route[1]} ms from 20 s",
+                      fontsize=10.5, color=TEXT)
+        if route[0] < route[1]:
+            after = [row for row in once if float(row["window_start_s"]) >= 21]
+            missing = sum(int(row["missing_inputs"]) for row in after) / 2 / len(after)
+            top.text(22, 25, f"pace once: {missing:.0f} keys a second missing per player,\n"
+                     "the opponent no longer answers", fontsize=8.5, color=TEXT,
+                     bbox={"facecolor": "white", "edgecolor": "none", "pad": 2})
+        for more, less, shade, line, label in [
+                ("server_waits", "server_skips", dark, "-", "the server's queue"),
+                ("opp_waits", "opp_steps", color, "--", "the opponent on screen")]:
+            total, moved = 0, []
+            for row in follow:
+                total += int(row[more]) - int(row[less])
+                moved.append(total / 2)
+            bottom.step(seconds(follow), moved, where="post", color=shade, linewidth=2,
+                        linestyle=line, label=label)
+        bottom.axhline(0, color=GRID_LINE, linewidth=1.2, zorder=0)
+        bottom.set_xlabel("seconds of match", fontsize=8.5, color=TEXT_SECONDARY)
+        bottom.set_xlim(0, 61)
+        for ax in (top, bottom):
+            ax.axvline(20, color=GRID_LINE, linewidth=1.2, zorder=0)
+            style(ax)
+        if column == 0:
+            top.set_ylabel("the opponent's keys on your screen (ms)", fontsize=9.5, color=TEXT)
+            bottom.set_ylabel("ticks later (+) or sooner (-)\nthan at the start, pace follow",
+                              fontsize=9.5, color=TEXT)
+            top.legend(frameon=False, fontsize=8.5, loc="upper left")
+            bottom.legend(frameon=False, fontsize=8.5, loc="lower left")
+    figure.suptitle("Prediction through a route change: with a pace that follows, the players "
+                    "keep playing", x=0.01, ha="left", fontsize=12.5, color=TEXT)
+    note = ("One match of each, seed 1, random bots, 5% loss and the target jitter, second by "
+            "second. Top: mean delay of the key changes seen that second, both players; seconds "
+            "above 400 ms or with none seen are left blank. Bottom: waits minus skips so far, "
+            "mean of both players; a tick is 16.7 ms. Data: docs/data/step20-trace.csv; 8 seeds, "
+            "both bots and naive in docs/data/step20-routes.csv.")
+    figure.text(0.01, 0.005, textwrap.fill(note, 190), fontsize=8, color=TEXT_SECONDARY,
+                ha="left", va="bottom")
+    figure.tight_layout(rect=(0, 0.06, 1, 0.95))
+    path = MEDIA / "step20-pace.png"
     figure.savefig(path, dpi=110, facecolor="white")
     plt.close(figure)
     print(f"wrote {path.relative_to(ROOT)}")

@@ -154,6 +154,17 @@ build/msvc/src/tools/Release/latency_delay_tool.exe --route-trace > docs/data/st
 python scripts/route_table.py
 ```
 
+Play naive and prediction with `--pace once` and `follow` through the same
+two changes and at a fixed 50, 150 and 200 ms, by 5 s of match (`--paces`,
+step 20), or one match of prediction through each change by second
+(`--pace-trace`):
+
+```
+build/msvc/src/tools/Release/latency_delay_tool.exe --paces > docs/data/step20-routes.csv
+build/msvc/src/tools/Release/latency_delay_tool.exe --pace-trace > docs/data/step20-trace.csv
+python scripts/pace_table.py
+```
+
 Measure a heavier game (step 19): `--crowd` times a tick and a rollback of each
 depth with 0 to 4,096 bodies beside the game, bumping into each other (about
 30 s; the times change at every run). The script crosses those costs with the

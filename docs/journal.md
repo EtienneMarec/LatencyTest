@@ -3523,3 +3523,93 @@ Step 18's route changes (`--routes --pace follow`) give the same bytes as in
 task 20.2: they never needed more than 8 waits.
 
 **Checked:** four builds without a warning, ctest 4/4 (229 tests).
+
+## 2026-12-21: step 20, task 20.3: what following costs and buys
+
+`latency_delay_tool --paces` plays naive and prediction, `--pace once` and
+`follow`, through step 18's two route changes and at a fixed 50, 150 and 200
+ms: 5% loss, the target jitter, seeds 1 to 8, both kinds of bots, 320
+matches by 5 s, into `docs/data/step20-routes.csv` (the same bytes twice).
+`--pace-trace` plays prediction through the two changes by second, seed 1,
+into `docs/data/step20-trace.csv`, for the chart
+([step20-pace.png](media/step20-pace.png)).
+
+Two departures from the plan: the columns are step 18's without the
+rollback ones, always empty here, plus the waits, skips, steps and frames
+without a state; and the trace file, which the chart by second needs.
+
+**Through a route change** (`python scripts/pace_table.py`), once / follow:
+
+| route | method | period | own key delay | opponent's key delay | opponent jumps/s | keys missing/s |
+|---|---|---|---:|---:|---:|---:|
+| 50 to 200 ms | naive | 5 to 20 s | 99 / 105 ms | 99 / 105 ms | 0.72 / 0.70 | 0.08 / 0 |
+| | | 20 to 25 s | 458 / 244 ms | 448 / 243 ms | 0.25 / 0.62 | 59.44 / 0 |
+| | | 25 to 30 s | 3,770 / 251 ms | 3,775 / 251 ms | 0 / 0.72 | 60 / 0 |
+| | | 30 s to the end | 8,185 / 258 ms | 8,189 / 258 ms | 0 / 0.75 | 60 / 0 |
+| | prediction | 5 to 20 s | 0 / 0 ms | 145 / 151 ms | 0 / 0 | 0.08 / 0 |
+| | | 20 to 25 s | 0 / 0 ms | 341 / 266 ms | 0.25 / 0 | 59.44 / 0 |
+| | | 25 to 30 s | 0 / 0 ms | 3,775 / 281 ms | 0 / 0 | 60 / 0 |
+| | | 30 s to the end | 0 / 0 ms | 8,191 / 298 ms | 0 / 0 | 60 / 0 |
+| 200 to 50 ms | naive | 5 to 20 s | 249 / 255 ms | 249 / 255 ms | 0.70 / 0.71 | 0.05 / 0 |
+| | | 20 to 25 s | 175 / 157 ms | 175 / 157 ms | 0.92 / 0.89 | 0 / 0 |
+| | | 25 to 30 s | 173 / 119 ms | 174 / 119 ms | 0.61 / 0.59 | 0 / 0 |
+| | | 30 s to the end | 174 / 116 ms | 174 / 116 ms | 0.76 / 0.77 | 0 / 0 |
+| | prediction | 5 to 20 s | 0 / 0 ms | 297 / 304 ms | 0 / 0 | 0.05 / 0 |
+| | | 20 to 25 s | 0 / 0 ms | 296 / 250 ms | 0 / 0 | 0 / 0 |
+| | | 25 to 30 s | 0 / 0 ms | 297 / 171 ms | 0 / 0 | 0 / 0 |
+| | | 30 s to the end | 0 / 0 ms | 297 / 165 ms | 0 / 0 | 0 / 0 |
+
+The delays of `once` in seconds are not delays anyone could play with: every
+key is a copy, and one that happens to equal a much older key counts as it.
+
+**How long until they play again.** From 50 to 200 ms, no time at all: no
+key goes missing, and in the match of the chart the delay is on its new
+level (267 ms) from the second second on. From 200 to 50 ms nobody ever
+stopped; what takes time is giving the delay back: 5 s for most of it, about
+10 for all.
+
+**At a fixed round trip**, a match, once / follow:
+
+| method | round trip | own key delay | opponent's key delay | opponent jumps | keys missing | server waits, skips | opponent waits, steps |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| naive | 50 ms | 99 / 108 ms | 99 / 108 ms | 89.9 / 88.9 | 8.9 / 0 | 1.8, 0.1 | none |
+| | 150 ms | 199 / 208 ms | 199 / 208 ms | 89.8 / 89.3 | 8.9 / 0 | 1.8, 0.1 | none |
+| | 200 ms | 249 / 258 ms | 249 / 258 ms | 86.6 / 87.2 | 8.2 / 0 | 1.9, 0.6 | none |
+| prediction | 50 ms | 0 / 0 ms | 145 / 155 ms | 0 / 0 | 8.9 / 0 | 1.8, 0.1 | 0.4, 0.1 |
+| | 150 ms | 0 / 0 ms | 245 / 255 ms | 0 / 0 | 8.9 / 0 | 1.8, 0.1 | 0.4, 0.1 |
+| | 200 ms | 0 / 0 ms | 297 / 307 ms | 0 / 0 | 8.2 / 0 | 1.9, 0.6 | 0.5, 0 |
+
+Following is not free: about 10 ms of delay, for about 2 waits a match that
+are rarely given back, since one look with a late key is enough to keep
+them. In exchange no key is ever replaced. With naive, those 10 ms are on
+the player's own keys too. `once` stays the default, so that every earlier
+measure keeps its meaning; a game on real routes would want `follow`.
+
+**Against rollback and adaptive `follow`** (step 18, 5% loss, 25 s to the
+end; prediction with `follow`, from 30 s):
+
+| route | method | own key delay | opponent's key delay | opponent jumps/s | frozen frames/s |
+|---|---|---:|---:|---:|---:|
+| 50 to 200 ms | prediction follow | 0 ms | 298 ms | 0 | none |
+| | rollback | 33 ms | 110 ms | 2.31 | 0.01 |
+| | adaptive follow | 17 ms | 110 ms | 4.93 | 0.22 |
+| 200 to 50 ms | prediction follow | 0 ms | 165 ms | 0 | none |
+| | rollback | 33 ms | 37 ms | 0.21 | 0 |
+| | adaptive follow | 0 ms | 34 ms | 2.05 | 0 |
+
+All three now survive a route change, and what is left between them is the
+trade of step 7: prediction shows a smooth opponent far in the past, the
+peers a recent one who jumps. Step 18's result, prediction stopping from 50
+to 200 ms, stands for a server that keeps the pace of the first keys: it was
+our server's choice, not the method's.
+
+**Limits.** Simulated network only: `latency_peer` has no server, so
+nothing here was played over UDP. One change per match, at once and the same
+for both players.
+
+**Checked:** four builds without a warning; 229 tests on the four presets
+(both Debug runs cut in 8 parts with doctest's `--first` and `--last`, whose
+assertions add up to a full run's 1,102,257); the 20 CSV files that must not
+change, played again, have the same content. `measure.py` was changed but not
+run whole: its commands were played one by one and only the step 20 chart
+was drawn.

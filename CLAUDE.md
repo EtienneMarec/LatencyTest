@@ -46,9 +46,9 @@ it shows.
 - Delay: `latency_delay_tool --sweep` prints the key-to-screen delay per round trip, as CSV
 - Measures: `python scripts/measure.py` rebuilds in Release, remakes docs/data/step7-*.csv,
   step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv,
-  step17-*.csv, step18-*.csv, step19-*.csv and their charts; step7-grid.csv,
+  step17-*.csv, step18-*.csv, step19-*.csv, step20-*.csv and their charts; step7-grid.csv,
   step10-rewind.csv, step11-*.csv, step13-peek.csv, step14-*.csv, step15-*.csv, step16-*.csv,
-  step17-*.csv, step18-*.csv and step19-budget.csv must not change (the step 7 timing files
+  step17-*.csv, step18-*.csv, step19-budget.csv and step20-*.csv must not change (the step 7 timing files
   and step19-cost.csv do change: restore them unless times are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
@@ -69,7 +69,10 @@ it shows.
   `python scripts/route_table.py` prints their tables
 - Server pace (step 20): `--pace once|follow` (once by default) for naive and prediction: with
   follow, the server waits for late keys and skips a repeated key when they run ahead, and
-  prediction's client moves the tick it shows the opponent at the same way
+  prediction's client moves the tick it shows the opponent at the same way;
+  `latency_delay_tool --paces` (by 5 s) and `--pace-trace` (by second) play the step 20 sweeps
+  into docs/data/step20-routes.csv and step20-trace.csv (must not change);
+  `python scripts/pace_table.py` prints their tables
 - Heavier game (step 19): `latency_bench --crowd` times a tick and each rollback depth with 0
   to 4,096 bodies beside the game (src/bench, benchmarks only) into docs/data/step19-cost.csv
   (times: changes at every run); `python scripts/crowd_table.py [--loss 5]` crosses it with

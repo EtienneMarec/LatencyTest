@@ -67,7 +67,10 @@ other has not acknowledged, plays the same matches with 1
 
 When the round trip changes during a match, prediction's server keeps the
 pace of the first keys: from 50 to 200 ms, every key after the change
-arrives too late and the players stop answering. Rollback follows by
+arrives too late and the players stop answering. With `--pace follow`, no
+key goes missing, for about 10 ms more delay on the opponent when nothing
+changes ([chart](docs/media/step20-pace.png),
+[step 20](docs/journal.md#2026-12-21-step-20-task-203-what-following-costs-and-buys)). Rollback follows by
 itself, and adaptive can follow too (`--adapt follow`): 11 times fewer
 frozen frames than a delay chosen once, for 17 ms of own key delay
 ([chart](docs/media/step18-routes.png),
