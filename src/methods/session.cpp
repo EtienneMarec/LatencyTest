@@ -487,7 +487,8 @@ void Session::send(net::Transport& endpoint, std::vector<std::uint8_t> bytes, ch
                                       .to = static_cast<std::uint8_t>(to),
                                       .sent_tick = elapsed_ticks_,
                                       .first_tick = first_tick,
-                                      .last_tick = last_tick});
+                                      .last_tick = last_tick,
+                                      .received_ticks = {}});
         }
     }
     endpoint.send(bytes);
