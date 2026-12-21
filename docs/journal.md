@@ -2300,3 +2300,49 @@ the past (17 hits behind cover).
 **Checked.** A test plays the defaults at the target conditions (delay 0)
 and at 200 ms (delay 1, under 60 ticks waited); the other adaptive tests
 now set budget 2 and no smoothing themselves.
+
+## 2026-12-21: step 8, task 1: the showcase numbers
+
+Step 8 (the showcase), postponed on 2026-12-18, is planned in
+`docs/superpowers/plans/2026-12-21-showcase-plan.md`: a one-page README, a
+30-second video of the four methods, and the long step table and command
+reference moved to their own pages.
+
+`python scripts/showcase_table.py` prints the README's summary: one row per
+method at the target conditions (150 ms round trip, 5% loss, 10 ms jitter),
+random bots, means over seeds 1 to 8, counted as in the step 7 charts.
+
+| Method | Your keys on your screen | The opponent's keys on your screen | Opponent jumps per match (mean size) | Corrections or rollbacks per match | Work per tick |
+|---|---|---|---|---|---|
+| naive | 199 ms | 199 ms | 76 (12 px) | none | 0.7 µs |
+| prediction | 0 ms | 245 ms | 0 (0 px) | 4 | 1.6 µs |
+| rollback (input delay 2) | 33 ms | 84 ms | 294 (18 px) | 361 | 1.1 µs |
+| adaptive (input delay 0, smoothing 3) | 1 ms | 84 ms | 566 (13 px) | 362 | not timed |
+
+Naive, prediction and rollback come from `step7-grid.csv` and
+`step7-timing.csv`, adaptive from `step16-network.csv`. That file has no row
+for adaptive's default guess budget of 5, so the script reads budget 6 with
+smoothing 3. **Checked**: `latency_delay_tool --method adaptive --seed <s>`
+with the defaults, seeds 1 to 8, gives the budget 6 rows again on all 49
+columns they share; the script also stops if adaptive's delay is not 0, or
+if prediction's row differs between the two files (it does not).
+
+Adaptive's own keys show after 1 ms on average, not 0: each match starts at
+rollback's delay of 2 ticks and drops to 0 after 1 s (with bullets the delay
+changes once, at 1 s). Its opponent jumps twice as often as under rollback
+with delay 0 (300 a match), each half as large: the smoothing spreads one
+correction over 3 frames, and a correction still larger than a jump once
+spread counts more than once (smoothing over 6 ticks: 563 jumps of 10 px).
+In duels it went the other way (54 jumps instead of 308 at 150/150, step 16);
+why the bots differ was not looked into. A count of jumps does not say how
+smoothing looks; the video of task 2 shows it.
+
+The work per tick is from step 7's timing run, on one PC; times change from
+run to run. Adaptive was never timed, as the timing run only covers the
+step 7 methods.
+
+**A note on the reference hashes.** `sha256sum docs/data/step7-grid.csv` now
+gives 6c85f3041f4b1fb2, not 5a2618c4656203ec: the working file has LF line
+endings, and the reference was taken on the CRLF file that the tool writes.
+With CRLF restored it gives 5a2618c4656203ec again, and git sees no change.
+Compare the CSVs with the same line endings as the reference.

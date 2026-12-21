@@ -44,6 +44,8 @@ Target conditions: 150 ms round trip, 5% packet loss.
   step14-*.csv, step15-*.csv and step16-*.csv must not change (the step 7 timing files do change: restore them unless times are the point)
 - Hits: `latency_hit_tool --grid > docs/data/step9-hits.csv` plays the step 9 duels;
   `python scripts/hit_table.py` prints the proof table; the CSV must not change
+- Showcase: `python scripts/showcase_table.py` prints the README's summary table (four
+  methods at the target conditions) from step7-grid.csv, step7-timing.csv and step16-network.csv
 - Rules: `python scripts/rule_table.py [--pair 30,200]` prints the step 11 tables from
   step11-rules.csv and step11-trades.csv; `latency_hit_tool --hits [options]` lists one
   match's shots and hits taken
