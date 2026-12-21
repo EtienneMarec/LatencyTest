@@ -65,7 +65,7 @@
 //
 // With --adaptive, plays prediction under present and rewind 1,000 ms,
 // rollback with input delays 0 to 3, and adaptive with guess budgets 0 to 3
-// and smoothing over 0, 3 and 6 ticks, at 30/30, 30/200, 200/30, 150/150 and
+// and 6 and smoothing over 0, 3 and 6 ticks, at 30/30, 30/200, 200/30, 150/150 and
 // 200/200 ms with 5% loss, in peek, crossing and walls, seeds 1 to 8. Its rows
 // add to those of --rules the input delay (adaptive's first), the budget, the
 // smoothing, the delay the player's peer ended with, the median delay of the
@@ -507,7 +507,7 @@ int main(int argc, char** argv) {
                      "  --spikes naive, prediction (present, rewind) and rollback at 150/150, with\n"
                      "          losses in bursts and stalls, peek, crossing and walls, seeds 1 to 8\n"
                      "  --adaptive prediction (present, rewind), rollback with delays 0 to 3 and\n"
-                     "          adaptive with guess budgets 0 to 3 and smoothing 0, 3 and 6, at\n"
+                     "          adaptive with guess budgets 0 to 3 and 6 and smoothing 0, 3 and 6, at\n"
                      "          30/30, 30/200, 200/30, 150/150 and 200/200, peek, crossing and\n"
                      "          walls, 5%% loss, seeds 1 to 8\n%s",
                      cli::kUsage);
@@ -639,7 +639,8 @@ int main(int argc, char** argv) {
         for (int delay = 0; delay <= 3; ++delay) {
             settings.push_back({methods::Method::kRollback, methods::HitRule::kPresent, delay, 2, 0});
         }
-        for (int budget = 0; budget <= 3; ++budget) {
+        // 6: delay 0 at every round trip here.
+        for (const int budget : {0, 1, 2, 3, 6}) {
             for (const int smooth : {0, 3, 6}) {
                 settings.push_back({methods::Method::kAdaptive, methods::HitRule::kPresent, 2, budget, smooth});
             }

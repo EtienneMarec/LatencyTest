@@ -12,7 +12,7 @@
 // time a screen went without a newer key of the opponent.
 //
 // With --adaptive, plays prediction, rollback with input delays 0 to 3 and
-// adaptive with guess budgets 0 to 3 and smoothing over 0, 3 and 6 ticks, at
+// adaptive with guess budgets 0 to 3 and 6 and smoothing over 0, 3 and 6 ticks, at
 // round trips of 30, 100, 150 and 200 ms (5% loss, the target jitter), seeds 1
 // to 8, both kinds of bots. Its rows add the budget, the smoothing, the delay
 // each peer ended with, the round trip it measured and how far glides showed
@@ -74,7 +74,8 @@ std::vector<AdaptiveCell> adaptive_cells() {
     for (int delay = 0; delay <= 3; ++delay) {
         cells.push_back({methods::Method::kRollback, delay, 2, 0});
     }
-    for (int budget = 0; budget <= 3; ++budget) {
+    // 6: delay 0 at every round trip measured here.
+    for (const int budget : {0, 1, 2, 3, 6}) {
         for (const int smooth : {0, 3, 6}) {
             cells.push_back({methods::Method::kAdaptive, 2, budget, smooth});
         }
@@ -391,7 +392,7 @@ int main(int argc, char** argv) {
                      "  --spikes  every method at the target conditions, with losses in bursts\n"
                      "            and stalls, seeds 1 to 8, both kinds of bots\n"
                      "  --adaptive  prediction, rollback with delays 0 to 3, adaptive with guess\n"
-                     "            budgets 0 to 3 and smoothing 0, 3 and 6, at 30, 100, 150 and\n"
+                     "            budgets 0 to 3 and 6 and smoothing 0, 3 and 6, at 30, 100, 150 and\n"
                      "            200 ms round trip, seeds 1 to 8, both kinds of bots\n"
                      "  --timing  also writes each machine's work time per tick to this file\n%s",
                      cli::kUsage);
