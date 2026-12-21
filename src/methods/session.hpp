@@ -5,6 +5,8 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "methods/client.hpp"
@@ -132,6 +134,34 @@ struct WorkSample {
     int replayed_ticks;
 };
 
+// A packet sent during a traced tick. Machines: 0 and 1 are the players, 2
+// the server (Session::kServerMachine). Ticks are the session's.
+struct TracedPacket {
+    char kind = 'i';  // 'i' keys to the server, 's' a state to a client, 'p' a peer's keys.
+    std::uint8_t from = 0;
+    std::uint8_t to = 0;
+    std::uint32_t sent_tick = 0;
+    // The ticks it carries: the keys' client ticks, the state's server tick
+    // (first = last), or the peer's game ticks, any sent again included.
+    std::uint32_t first_tick = 0;
+    std::uint32_t last_tick = 0;
+    // When it was received: none if lost, two if the network copied it.
+    std::vector<std::uint32_t> received_ticks;
+};
+
+// What one screen showed at the end of a traced tick.
+struct TracedScreen {
+    std::uint32_t tick = 0;
+    std::uint8_t player = 0;
+    int rounds = 0;       // Rounds played, as the score on this screen shows.
+    bool hidden = false;  // This player hidden from the opponent, as shown here.
+};
+
+struct Trace {
+    std::vector<TracedPacket> packets;  // In sending order.
+    std::vector<TracedScreen> screens;  // By tick, then player.
+};
+
 // A clock in nanoseconds, given by the caller to time the machines' work.
 using WorkClock = std::int64_t (*)();
 
@@ -157,6 +187,23 @@ public:
     // with what has arrived. Keep calling after the end: late packets still
     // come in.
     void tick(const sim::Inputs& pressed);
+
+    // Records every packet sent from tick from_tick to to_tick, with when it
+    // arrived, and what each screen showed at those ticks. Call it before the
+    // first tick (later, it does nothing), and keep calling tick() after
+    // to_tick for the late packets to be received.
+    //
+    // To tell two packets with the same bytes apart, every packet then ends
+    // with 4 more bytes, its number, taken off before it is read. The
+    // simulated network's luck does not depend on the size, so the match is
+    // the same with or without tracing.
+    void trace(std::uint32_t from_tick, std::uint32_t to_tick) {
+        if (elapsed_ticks_ == 0) {
+            trace_from_ = from_tick;
+            trace_to_ = to_tick;
+        }
+    }
+    [[nodiscard]] const Trace& traced() const { return trace_; }
 
     // From now on, times each machine's work at every tick with this clock.
     // Without a clock nothing is timed, and the session reads no clock at all.
@@ -277,6 +324,17 @@ private:
     void judge_real_tick(const sim::State& before, const sim::State& after,
                          const std::array<std::uint32_t, sim::kPlayerCount>& client_ticks,
                          const sim::HitContext& context = {});
+    [[nodiscard]] bool tracing() const {
+        return elapsed_ticks_ >= trace_from_ && elapsed_ticks_ <= trace_to_;
+    }
+    // Sends, numbering the packet if tracing is on, and recording it if this
+    // tick is traced.
+    void send(net::Transport& endpoint, std::vector<std::uint8_t> bytes, char kind, int from,
+              int to, std::uint32_t first_tick, std::uint32_t last_tick);
+    // The packet as it was encoded, its number taken off and its arrival
+    // recorded if tracing is on.
+    [[nodiscard]] std::span<const std::uint8_t> arrived(const net::Packet& packet);
+    void trace_screen(int viewer);
     [[nodiscard]] std::int64_t read_clock() const { return clock_ != nullptr ? clock_() : 0; }
     void record_work(int machine, std::int64_t nanoseconds, int replayed_ticks = 0);
 
@@ -291,6 +349,12 @@ private:
     WorkClock clock_ = nullptr;
     std::array<std::vector<WorkSample>, sim::kPlayerCount + 1> work_;
     std::vector<PlayerMetrics::SightEvent> true_sights_;
+    std::uint32_t trace_from_ = 1;
+    std::uint32_t trace_to_ = 0;  // Below trace_from_: tracing is off.
+    Trace trace_;
+    std::uint32_t packets_sent_ = 0;  // Numbers the packets while tracing is on.
+    // The index in trace_.packets of each traced packet, by its number.
+    std::unordered_map<std::uint32_t, std::size_t> traced_packets_;
 };
 
 }  // namespace methods

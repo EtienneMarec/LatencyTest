@@ -17,6 +17,7 @@ add_executable(latency_tests
     sim_test.cpp
     snapshot_test.cpp
     stall_test.cpp
+    trace_test.cpp
     tick_clock_test.cpp
     udp_test.cpp)
 target_link_libraries(latency_tests PRIVATE

@@ -121,6 +121,9 @@ void Session::tick(const sim::Inputs& pressed) {
         measure_delays(player);
         measure_screen(player);
         record_frame(player);
+        if (tracing()) {
+            trace_screen(player);
+        }
     }
     // A key change is seen once the screen it was waited on shows it.
     for (int player = 0; player < sim::kPlayerCount; ++player) {
@@ -175,21 +178,24 @@ void Session::send_keys(int player, sim::PlayerInput pressed) {
     message.tick = elapsed_ticks_;
     message.count = static_cast<std::uint8_t>(
         std::min<std::uint32_t>(elapsed_ticks_, protocol::kInputHistory));
-    networks_[player].endpoint(kClient).send(protocol::encode(message));
+    send(networks_[player].endpoint(kClient), protocol::encode(message), 'i', player,
+         kServerMachine, message.tick - message.count + 1, message.tick);
 }
 
 void Session::run_server() {
     for (int player = 0; player < sim::kPlayerCount; ++player) {
         net::Transport& endpoint = networks_[player].endpoint(kServer);
         while (const auto packet = endpoint.receive()) {
-            if (const auto message = protocol::decode_input(*packet)) {
+            if (const auto message = protocol::decode_input(arrived(*packet))) {
                 server_.receive(player, *message);
             }
         }
     }
-    const auto bytes = protocol::encode(server_.tick());
-    for (net::SimulatedNetwork& network : networks_) {
-        network.endpoint(kServer).send(bytes);
+    const protocol::StateMessage state = server_.tick();
+    const auto bytes = protocol::encode(state);
+    for (int player = 0; player < sim::kPlayerCount; ++player) {
+        send(networks_[player].endpoint(kServer), bytes, 's', kServerMachine, player,
+             state.state.tick, state.state.tick);
     }
 }
 
@@ -197,7 +203,7 @@ void Session::receive_states(int player) {
     std::vector<protocol::StateMessage> received;
     net::Transport& endpoint = networks_[player].endpoint(kClient);
     while (const auto packet = endpoint.receive()) {
-        if (auto message = protocol::decode_state(*packet)) {
+        if (auto message = protocol::decode_state(arrived(*packet))) {
             // Sent back with the next keys, for the server to measure the
             // round trip.
             players_[player].sent.server_tick =
@@ -226,7 +232,10 @@ void Session::run_peers(const sim::Inputs& pressed) {
         RollbackPeer& peer = *peers_[player];
         const auto message = peer.begin_tick(pressed[player]);
         if (message) {
-            networks_[0].endpoint(player).send(protocol::encode(*message));
+            send(networks_[0].endpoint(player), protocol::encode(*message), 'p', player,
+                 1 - player,
+                 message->resend_count > 0 ? message->resend_tick : message->tick - message->count + 1,
+                 message->tick);
         }
         peer_work[player] = read_clock() - sending;
         if (peer.took_keys() && peer.newest_input_tick() > players_[player].newest_played) {
@@ -245,7 +254,7 @@ void Session::run_peers(const sim::Inputs& pressed) {
         std::vector<protocol::PeerMessage> received;
         net::Transport& endpoint = networks_[0].endpoint(player);
         while (const auto packet = endpoint.receive()) {
-            if (const auto message = protocol::decode_peer(*packet)) {
+            if (const auto message = protocol::decode_peer(arrived(*packet))) {
                 received.push_back(*message);
             }
         }
@@ -462,6 +471,52 @@ void Session::judge_real_tick(const sim::State& before, const sim::State& after,
             }
         }
     }
+}
+
+void Session::send(net::Transport& endpoint, std::vector<std::uint8_t> bytes, char kind,
+                   int from, int to, std::uint32_t first_tick, std::uint32_t last_tick) {
+    if (trace_to_ >= trace_from_) {
+        const std::uint32_t number = packets_sent_++;
+        for (int shift = 0; shift < 32; shift += 8) {
+            bytes.push_back(static_cast<std::uint8_t>(number >> shift));
+        }
+        if (tracing()) {
+            traced_packets_[number] = trace_.packets.size();
+            trace_.packets.push_back({.kind = kind,
+                                      .from = static_cast<std::uint8_t>(from),
+                                      .to = static_cast<std::uint8_t>(to),
+                                      .sent_tick = elapsed_ticks_,
+                                      .first_tick = first_tick,
+                                      .last_tick = last_tick});
+        }
+    }
+    endpoint.send(bytes);
+}
+
+std::span<const std::uint8_t> Session::arrived(const net::Packet& packet) {
+    const std::span<const std::uint8_t> bytes(packet);
+    if (trace_to_ < trace_from_ || bytes.size() < 4) {
+        return bytes;
+    }
+    std::uint32_t number = 0;
+    for (int i = 0; i < 4; ++i) {
+        number |= std::uint32_t{bytes[bytes.size() - 4 + i]} << (8 * i);
+    }
+    if (const auto found = traced_packets_.find(number); found != traced_packets_.end()) {
+        trace_.packets[found->second].received_ticks.push_back(elapsed_ticks_);
+    }
+    return bytes.first(bytes.size() - 4);
+}
+
+void Session::trace_screen(int viewer) {
+    const sim::State& shown = view(viewer).state;
+    const int opponent = 1 - viewer;
+    trace_.screens.push_back(
+        {.tick = elapsed_ticks_,
+         .player = static_cast<std::uint8_t>(viewer),
+         .rounds = rounds_played(shown),
+         .hidden = sim::hidden(shown.players[opponent].position, shown.players[viewer].position,
+                               shown.rules.arena)});
 }
 
 }  // namespace methods
