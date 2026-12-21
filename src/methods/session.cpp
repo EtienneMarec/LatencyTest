@@ -324,9 +324,10 @@ void Session::measure_screen(int viewer) {
     }
 
     // No newer key of the opponent on this screen: a tick without news. Not
-    // before the first one, which takes a whole trip.
+    // before the first one, which takes a whole trip, nor once the screen
+    // shows the match over: no key comes after it.
     const std::uint32_t news = player.last_screen.input_ticks[opponent];
-    if (news > 0 && now.input_ticks[opponent] == news) {
+    if (news > 0 && now.input_ticks[opponent] == news && !sim::match_over(after)) {
         ++player.freeze_run;
         metrics.longest_freeze = std::max(metrics.longest_freeze, player.freeze_run);
     } else {

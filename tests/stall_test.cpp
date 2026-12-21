@@ -10,13 +10,16 @@ using namespace std::chrono_literals;
 
 namespace {
 
-// A whole match of random bots; the longest freeze either screen showed, in
-// ticks.
+// A whole match of random bots, then 2 s more as the tools play to let the
+// last packets arrive; the longest freeze either screen showed, in ticks.
 int longest_freeze(const net::Conditions& conditions, const methods::Settings& settings) {
     methods::Session game(conditions, 3, settings);
     bots::RandomInputs bots(3);
     while (!sim::match_over(game.true_state())) {
         game.tick(bots.next());
+    }
+    for (int i = 0; i < 120; ++i) {
+        game.tick({});
     }
     return std::max(game.metrics(0).longest_freeze, game.metrics(1).longest_freeze);
 }
