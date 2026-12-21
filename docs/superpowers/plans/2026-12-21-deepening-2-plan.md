@@ -248,3 +248,9 @@ README's "A tiny game" limit updated with the measured budget. Then the docs.
   timed with a crowd. Frames start to run over from about 2,500 bodies at
   250 ms (a tick of about 2 ms) and 3,000 at 150 ms; only frames that go
   back can, about 4% of them in these matches.
+- Task 19.3: `latency_delay_tool --budget` (docs/data/step19-budget.csv,
+  480 matches), scripts/budget_table.py. Step 19 done. More input delay wins:
+  a lower limit trades late frames for frozen ones (250 ms, 3,072 bodies:
+  limit 3 freezes 45% of frames, the match lasts 113 s), more delay costs
+  only own key delay (delay 6: 0.04% of frames late, nothing frozen). A
+  guess budget from the cost of a tick is noted, not built.

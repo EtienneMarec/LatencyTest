@@ -3244,3 +3244,83 @@ with `--crowd`): every older CSV has the same content as before.
 The chart, docs/media/step19-crowd.png: the deepest rollback that fits
 against the crowd, with the deepest each round trip needs, and the share of
 frames that run over.
+
+## 2026-12-21: step 19, task 19.3: over budget, wait or delay?
+
+**The question.** With a crowd where a tick costs 2 to 7 ms (task 19.2),
+frames that go back deep run over 16.7 ms. Two ways to go back less:
+
+- a **lower rollback limit**: a peer that has played as many ticks with
+  guessed keys as the limit waits for the opponent's keys instead: a frozen
+  frame;
+- **more input delay**: each key is played that many ticks after its press,
+  so it often reaches the other peer before it is needed, and the guesses
+  cover fewer ticks; the cost is the player's own key delay.
+
+**The matches.** `latency_delay_tool --budget`: rollback at 100, 150 and
+250 ms round trip, 5% loss (the grid's network), seeds 1 to 8, random and
+aiming bots, with the grid's delay and limit (2 and 8), limits 6 to 2, or
+delays 3 to 6: 480 matches in 5 s, docs/data/step19-budget.csv. Its rows
+add the frames both peers played and how many went back 1 to 8 ticks, read
+from the session with a clock that never moves, so the file is the same
+bytes at every run. Check: its 48 matches with delay 2 and limit 8 are the
+grid's, every column the same as step7-grid.csv and every count of frames
+the same as step7-timing.csv. `scripts/budget_table.py` crosses the counts
+with the cost of step19-cost.csv, as task 19.2 did.
+
+**A frozen frame makes the match longer.** A peer that waits shows a frame
+and plays no tick: at 250 ms with limit 2, each peer shows 8,367 frames for
+the 3,720 ticks of a match (the 60 s and 2 s after the end): seed 1 lasts
+139 s instead of 62.
+So frozen frames are a share of all frames, and jumps are per second of
+that longer match.
+
+At 250 ms, 5% loss (both bots):
+
+| delay | limit | own key delay | opponent's key delay | frozen | match lasts | over 16.7 ms, 3,072 bodies | 4,096 bodies |
+|---|---|---|---|---|---|---|---|
+| 2 | 8 | 34 ms | 135 ms | 1.2% | 63 s | 4.32% | 4.32% |
+| 2 | 4 | 59 ms | 143 ms | 35% | 95 s | 2.21% | 4.12% |
+| 2 | 3 | 72 ms | 148 ms | 45% | 113 s | 0 | 3.98% |
+| 4 | 8 | 67 ms | 134 ms | 0 | 62 s | 4.17% | 4.49% |
+| 5 | 8 | 83 ms | 134 ms | 0 | 62 s | 0.59% | 4.52% |
+| 6 | 8 | 100 ms | 134 ms | 0 | 62 s | 0.04% | 4.34% |
+
+At 150 ms: limit 3 brings the frames over budget with 3,072 bodies from
+0.57% to 0, with 21% of frames frozen (the match lasts 79 s); delay 4 does
+it with nothing frozen, for 67 ms of own key delay instead of 33. With 4,096
+bodies, delay 6 (100 ms) is needed at 150 ms; at 250 ms no setting played
+here is enough.
+
+**More input delay wins.**
+
+- **A lower limit trades late frames for frozen ones**, which are worse: a
+  frame 5 ms late is a stutter, a frozen frame is a game that stops. To
+  bring 250 ms under budget with 3,072 bodies, limit 3 freezes 45% of
+  frames and the match runs at about half speed. Freezing also delays the
+  player's own keys (72 ms instead of 34), since the frozen peer plays
+  nothing.
+- **More delay costs only the player's own key delay**, 16.7 ms a tick, and
+  nothing else: the opponent's keys reach the screen as late as before (134
+  ms at every delay at 250 ms; at 100 ms they come later only once the
+  delay passes the one-way trip), nothing freezes, and the opponent jumps
+  less often. It is step 16's trade (input delay against guessing) with the
+  computer's cost in it: each tick of delay takes a tick off the deepest
+  rollback.
+- **The rule:** the deepest rollback that fits in a frame,
+  16.7 ms / tick cost - 1, becomes a guess budget. With 3,072 bodies a
+  tick costs 3.5 ms and 3 ticks fit: at 150 ms that takes delay 4 (from
+  2), at 250 ms delay 6, for 0.04% of frames over. This is what adaptive already does with the round trip
+  (step 16, guess budget 5); it could take the smaller of its budget and
+  the one the computer allows. Not built: the cost of a tick would have to
+  be measured as the match runs, and a slower peer would choose for both.
+
+The aiming bots alone go the same way: same frozen frames (they depend on
+the network), and the same settings bring each round trip under budget.
+They go back less often, so fewer of their frames run over, up to a
+quarter fewer (250 ms, 3,072 bodies, delay 2 and limit 8: 3.77% against
+4.87% for the random bots).
+
+**Checked:** four builds without a warning, ctest 4/4; `measure.py`: every
+older CSV has the same content, and step19-budget.csv the same as the first
+run.

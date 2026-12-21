@@ -73,6 +73,14 @@ frozen frames than a delay chosen once, for 17 ms of own key delay
 ([chart](docs/media/step18-routes.png),
 [step 18](docs/journal.md#2026-12-21-step-18-task-183-does-following-the-round-trip-pay)).
 
+A heavier game costs more per tick, and a frame that goes back d ticks plays
+d + 1 of them. With bodies bumping into each other beside the game (in the
+benchmarks only), frames start to run over 16.7 ms once a tick costs about
+2 ms at 250 ms, 3 ms at 150 ms ([chart](docs/media/step19-crowd.png)). More
+input delay brings them back under budget for its own key delay alone; a
+lower rollback limit freezes the game instead, 45% of frames at 250 ms
+([step 19](docs/journal.md#2026-12-21-step-19-task-193-over-budget-wait-or-delay)).
+
 ## Hit registration
 
 **With instant shots, the shooter, the target and the server each see a
@@ -103,8 +111,10 @@ peeker's advantage and the reading notes against the measures are in
   on both, tick for tick); no match crossed a real internet path.
 - **Bots, not people.** Random, aiming and duelling bots play every match; how
   the methods feel by hand is not measured.
-- **A tiny game.** Two circles cost about 1 µs a tick; a real game's state
-  costs far more to resimulate, which is what limits rollback.
+- **A tiny game.** Two circles cost about 1 µs a tick. The heavier game of
+  step 19 is a crowd beside it in the benchmarks, timed on one PC, whose
+  frames are computed from the tiny game's matches; a real game's cost
+  varies from tick to tick.
 - **A simulated network.** Losses, jitter, bursts and stalls follow the model
   of the simulated network; a real one differs.
 
@@ -114,8 +124,6 @@ peeker's advantage and the reading notes against the measures are in
   feels set against the numbers.
 - **UDP across the internet:** the same matches between two machines on
   different networks.
-- **A heavier state:** how deep a rollback can go in 16 ms once a tick costs
-  more than two circles.
 
 ## Build and run
 

@@ -154,6 +154,18 @@ build/msvc/src/tools/Release/latency_bench.exe --crowd > docs/data/step19-cost.c
 python scripts/crowd_table.py
 ```
 
+What to do when frames run over: `--budget` plays rollback at 100, 150 and
+250 ms (5% loss) with the grid's input delay and limit (2 and 8), lower limits
+(6 to 2) or more delay (3 to 6), and counts the frames that went back 1 to 8
+ticks. The script prints, for each setting, the key delays, the frozen frames,
+the match's length and the frames above 16.7 ms with 2,560, 3,072 and 4,096
+bodies (`--bots random|aim`):
+
+```
+build/msvc/src/tools/Release/latency_delay_tool.exe --budget > docs/data/step19-budget.csv
+python scripts/budget_table.py
+```
+
 Remake every measure and chart of steps 7 and 10 (builds in Release first, about a minute;
 needs Python with matplotlib). `latency_bench` alone prints the cost of a
 rollback by depth:
